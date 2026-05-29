@@ -21,3 +21,6 @@ branca>=0.7.0
 
 # Servidor de producción
 gunicorn>=21.0.0
+
+# PostgreSQL
+psycopg2-binary>=2.9.9
