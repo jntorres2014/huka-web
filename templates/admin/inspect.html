@@ -1,0 +1,116 @@
+{% extends "base.html" %}
+{% block title %}Inspector Firestore - Huka{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <h2 class="mb-0"><i class="bi bi-search text-primary"></i> Inspector de Firestore</h2>
+  <a href="{{ url_for('admin.users_list') }}" class="btn btn-sm btn-outline-secondary">
+    <i class="bi bi-arrow-left"></i> Volver a Usuarios
+  </a>
+</div>
+
+<nav aria-label="breadcrumb" class="mb-3">
+  <ol class="breadcrumb bg-light px-3 py-2 rounded">
+    <li class="breadcrumb-item">
+      <a href="{{ url_for('admin.inspect') }}"><i class="bi bi-database"></i> (root)</a>
+    </li>
+    {% for c in view.crumbs %}
+      {% if loop.last %}
+        <li class="breadcrumb-item active"><code>{{ c.label }}</code></li>
+      {% else %}
+        <li class="breadcrumb-item">
+          <a href="{{ url_for('admin.inspect', path=c.path) }}"><code>{{ c.label }}</code></a>
+        </li>
+      {% endif %}
+    {% endfor %}
+  </ol>
+</nav>
+
+<div class="card border-0 shadow-sm mb-3">
+  <div class="card-body">
+    <form method="get" class="row g-2">
+      <div class="col-md-10">
+        <input type="text" name="path" value="{{ view.path }}" class="form-control font-monospace"
+               placeholder="ej: partes_pesca/jBENhLYWirdDBv7WTHoWUnC21tR2/partes/parte_20260516_124947_2276">
+      </div>
+      <div class="col-md-2">
+        <button class="btn btn-primary w-100" type="submit"><i class="bi bi-search"></i> Inspeccionar</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+{# Coleccion top-level: lista de collections #}
+{% if view.collections %}
+<div class="card border-0 shadow-sm mb-3">
+  <div class="card-header bg-white"><strong>📚 Colecciones top-level</strong></div>
+  <ul class="list-group list-group-flush">
+    {% for c in view.collections %}
+      <li class="list-group-item">
+        <a href="{{ url_for('admin.inspect', path=c) }}"><i class="bi bi-folder"></i> <code>{{ c }}</code></a>
+      </li>
+    {% endfor %}
+  </ul>
+</div>
+{% endif %}
+
+{# Coleccion: lista de documentos #}
+{% if view.documents %}
+<div class="card border-0 shadow-sm mb-3">
+  <div class="card-header bg-white"><strong>📄 Documentos en <code>{{ view.path }}</code> ({{ view.documents|length }})</strong></div>
+  <ul class="list-group list-group-flush" style="max-height:500px; overflow:auto;">
+    {% for d in view.documents %}
+      <li class="list-group-item py-2">
+        <a href="{{ url_for('admin.inspect', path=view.path + '/' + d) }}">
+          <i class="bi bi-file-earmark-text"></i> <code>{{ d }}</code>
+        </a>
+      </li>
+    {% endfor %}
+  </ul>
+</div>
+{% endif %}
+
+{# Documento individual: campos + subcollections #}
+{% if view.is_doc_path %}
+  <div class="row g-3">
+    <div class="col-lg-8">
+      <div class="card border-0 shadow-sm">
+        <div class="card-header bg-white"><strong>📋 Campos del documento</strong></div>
+        <div class="card-body">
+          {% if view.doc_data is none %}
+            <div class="alert alert-warning mb-0">
+              ⚠️ Este documento no existe como entidad
+              (puede tener subcolecciones igual — mirá la derecha).
+            </div>
+          {% else %}
+            <pre style="max-height: 500px; overflow:auto; font-size:12px; background:#f8f9fa; padding:1rem; border-radius:.4rem;"><code>{{ view.doc_json }}</code></pre>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+    <div class="col-lg-4">
+      <div class="card border-0 shadow-sm">
+        <div class="card-header bg-white"><strong>📂 Subcolecciones</strong></div>
+        <ul class="list-group list-group-flush">
+          {% for s in view.subcollections %}
+            <li class="list-group-item">
+              <a href="{{ url_for('admin.inspect', path=view.path + '/' + s) }}">
+                <i class="bi bi-folder"></i> <code>{{ s }}</code>
+              </a>
+            </li>
+          {% else %}
+            <li class="list-group-item text-muted">Sin subcolecciones</li>
+          {% endfor %}
+        </ul>
+      </div>
+
+      <div class="card border-0 shadow-sm mt-3">
+        <div class="card-body small text-muted">
+          <strong>Tip:</strong> Click en una subcolección o documento para drilldownear.
+          Tambien podés pegar un path completo en la barra de arriba.
+        </div>
+      </div>
+    </div>
+  </div>
+{% endif %}
+
+{% endblock %}

@@ -1,0 +1,284 @@
+{% extends "base.html" %}
+{% block title %}{{ info.displayName or 'Perfil' }} - Huka{% endblock %}
+{% block content %}
+
+{% if err %}
+  <div class="alert alert-danger">No se pudieron cargar los datos: {{ err }}</div>
+{% else %}
+
+{% set nombre = info.displayName or current_user.username %}
+{% set inicial = (nombre[:1] or '?')|upper %}
+
+<div class="card border-0 shadow-sm mb-4 overflow-hidden">
+  <div style="background: linear-gradient(135deg,#0d6efd 0%,#198754 100%); height: 110px;"></div>
+  <div class="card-body" style="margin-top:-55px;">
+    <div class="d-flex align-items-end gap-3 flex-wrap">
+      <div style="width:110px; height:110px; border-radius:50%;
+                  background:#fff; border:4px solid #fff;
+                  display:flex; align-items:center; justify-content:center;
+                  font-size:48px; font-weight:bold; color:#0d6efd;
+                  box-shadow:0 2px 6px rgba(0,0,0,.12);">{{ inicial }}</div>
+      <div class="flex-grow-1" style="margin-bottom:.5rem;">
+        <h2 class="mb-0">{{ nombre }}
+          {% if es_propio %}<span class="badge bg-primary ms-1">Vos</span>{% endif %}
+        </h2>
+        <div class="text-muted small">
+          {% if info.email %}<i class="bi bi-envelope"></i> {{ info.email }}{% endif %}
+          {% if info.userId %}&nbsp;·&nbsp;<code>{{ info.userId[:12] }}…</code>{% endif %}
+        </div>
+      </div>
+      <div>
+        <a href="{{ url_for('profile.community') }}" class="btn btn-outline-secondary btn-sm">
+          <i class="bi bi-people"></i> Comunidad
+        </a>
+      </div>
+    </div>
+  </div>
+</div>
+
+{% if stats.total_partes == 0 %}
+  <div class="alert alert-warning">
+    <strong>No encontramos partes asociadas a tu cuenta.</strong>
+    {% if es_propio %}
+      Asegurate de que el email de tu cuenta web ({{ current_user.email }})
+      coincida con el email de la app. Un admin puede linkearte manualmente
+      a tu UID de Firebase.
+    {% endif %}
+  </div>
+{% else %}
+
+<div class="row g-3 mb-4">
+  <div class="col-6 col-md-3">
+    <div class="card border-0 shadow-sm h-100">
+      <div class="card-body text-center">
+        <div class="text-muted small">Partes</div>
+        <div class="display-6 fw-bold text-primary">{{ stats.total_partes }}</div>
+      </div>
+    </div>
+  </div>
+  <div class="col-6 col-md-3">
+    <div class="card border-0 shadow-sm h-100">
+      <div class="card-body text-center">
+        <div class="text-muted small">Capturas</div>
+        <div class="display-6 fw-bold text-success">{{ stats.total_capturas }}</div>
+      </div>
+    </div>
+  </div>
+  <div class="col-6 col-md-3">
+    <div class="card border-0 shadow-sm h-100">
+      <div class="card-body text-center">
+        <div class="text-muted small">Especies</div>
+        <div class="display-6 fw-bold text-warning">{{ stats.especies_distintas }}</div>
+      </div>
+    </div>
+  </div>
+  <div class="col-6 col-md-3">
+    <div class="card border-0 shadow-sm h-100">
+      <div class="card-body text-center">
+        <div class="text-muted small">Zonas</div>
+        <div class="display-6 fw-bold text-info">{{ stats.zonas_distintas }}</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="row g-3 mb-4">
+  <div class="col-md-3">
+    <div class="card border-0 shadow-sm h-100">
+      <div class="card-body">
+        <div class="text-muted small">Mejor día</div>
+        <div class="h5 mb-0">{{ stats.mejor_dia or '—' }}</div>
+        <div class="small text-muted">{{ stats.mejor_dia_capturas }} capturas</div>
+      </div>
+    </div>
+  </div>
+  <div class="col-md-3">
+    <div class="card border-0 shadow-sm h-100">
+      <div class="card-body">
+        <div class="text-muted small">Primer parte</div>
+        <div class="h5 mb-0">{{ stats.primer_parte or '—' }}</div>
+      </div>
+    </div>
+  </div>
+  <div class="col-md-3">
+    <div class="card border-0 shadow-sm h-100">
+      <div class="card-body">
+        <div class="text-muted small">Último parte</div>
+        <div class="h5 mb-0">{{ stats.ultimo_parte or '—' }}</div>
+      </div>
+    </div>
+  </div>
+  <div class="col-md-3">
+    <div class="card border-0 shadow-sm h-100">
+      <div class="card-body">
+        <div class="text-muted small">Horas pescadas</div>
+        <div class="h5 mb-0">{{ '%.1f'|format(stats.horas_pescadas) }} h</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="row g-3 mb-4">
+  <div class="col-lg-7">
+    <div class="card border-0 shadow-sm h-100">
+      <div class="card-body">
+        <h5 class="card-title">Top especies capturadas</h5>
+        <canvas id="chartEspecies" height="140"></canvas>
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-5">
+    <div class="card border-0 shadow-sm h-100">
+      <div class="card-body">
+        <h5 class="card-title">Día de la semana favorito</h5>
+        <canvas id="chartDia" height="200"></canvas>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="row g-3 mb-4">
+  <div class="col-lg-7">
+    <div class="card border-0 shadow-sm h-100">
+      <div class="card-body">
+        <h5 class="card-title">Evolución mensual</h5>
+        <canvas id="chartMes" height="120"></canvas>
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-5">
+    <div class="card border-0 shadow-sm h-100">
+      <div class="card-body">
+        <h5 class="card-title"><i class="bi bi-trophy text-warning"></i> Logros</h5>
+        {% if logros %}
+          <div style="max-height: 280px; overflow:auto;">
+            {% for l in logros %}
+            <div class="d-flex align-items-start mb-2 pb-2 border-bottom">
+              <div class="me-2 flex-shrink-0" style="width:48px; height:48px;">
+                {% if l.id %}
+                  <img src="{{ url_for('profile.achievement_image', ach_id=l.id) }}{% if l.imageUrl and l.imageUrl.startswith('gs://') %}?gs={{ l.imageUrl|urlencode }}{% endif %}"
+                       alt="{{ l.title }}"
+                       style="width:48px; height:48px; object-fit:cover; border-radius:8px; background:#fff3cd;"
+                       onerror="this.outerHTML='<div style=\'width:48px;height:48px;border-radius:8px;background:#fff3cd;display:flex;align-items:center;justify-content:center;font-size:24px;\'>&#127942;</div>';">
+                {% else %}
+                  <div style="width:48px; height:48px; border-radius:8px; background:#fff3cd; display:flex; align-items:center; justify-content:center; font-size:24px;">🏆</div>
+                {% endif %}
+              </div>
+              <div class="flex-grow-1" style="min-width:0;">
+                <div class="fw-bold">{{ l.title }}</div>
+                {% if l.description %}<div class="small text-muted">{{ l.description }}</div>{% endif %}
+                {% if l.unlockedAt %}<div class="small text-muted"><i class="bi bi-clock"></i> {{ l.unlockedAt[:10] }}</div>{% endif %}
+              </div>
+            </div>
+            {% endfor %}
+          </div>
+        {% else %}
+          <p class="text-muted mb-0"><i class="bi bi-inbox"></i> Todavía sin logros desbloqueados.</p>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="row g-3">
+  <div class="col-lg-5">
+    <div class="card border-0 shadow-sm">
+      <div class="card-header bg-white"><strong>🐟 Top zonas</strong></div>
+      <ul class="list-group list-group-flush">
+        {% for z in stats.top_zonas %}
+          <li class="list-group-item d-flex justify-content-between">
+            <span><i class="bi bi-geo-alt"></i> {{ z.zona or 'Sin zona' }}</span>
+            <span class="badge bg-secondary">{{ z.partes }}</span>
+          </li>
+        {% else %}
+          <li class="list-group-item text-muted">Sin zonas registradas</li>
+        {% endfor %}
+      </ul>
+    </div>
+  </div>
+  <div class="col-lg-7">
+    <div class="card border-0 shadow-sm">
+      <div class="card-header bg-white"><strong>📋 Últimos partes</strong></div>
+      <div style="max-height: 460px; overflow:auto;">
+        {% for p in partes %}
+        <div class="px-3 py-2 border-bottom">
+          <div class="d-flex justify-content-between">
+            <div>
+              <div class="fw-bold">{{ p.ubicacion or 'Sin nombre' }}
+                <small class="text-muted">— {{ p.zona }}</small>
+              </div>
+              <div class="small text-muted">
+                <i class="bi bi-calendar"></i> {{ p.fecha[:10] if p.fecha else '—' }}
+                {% if p.duracion %} · ⏱ {{ p.duracion }} h{% endif %}
+                {% if p.tipo %} · 🎣 {{ p.tipo }}{% endif %}
+              </div>
+              {% if p.peces %}
+                <div class="small mt-1">
+                  {% for pez in p.peces %}
+                    <span class="badge bg-light text-dark border me-1">
+                      🐟 {{ pez.especie }}{% if pez.cantidad %} x{{ pez.cantidad }}{% endif %}
+                    </span>
+                  {% endfor %}
+                </div>
+              {% endif %}
+            </div>
+            <div class="text-end">
+              <div class="badge bg-success">{{ p.cantidad }} cap.</div>
+            </div>
+          </div>
+        </div>
+        {% else %}
+          <div class="p-3 text-muted">Sin partes registrados</div>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+</div>
+
+{% endif %}{# total_partes > 0 #}
+{% endif %}{# err #}
+{% endblock %}
+
+{% block scripts %}
+{% if stats and stats.total_partes %}
+<script>
+const stats = {{ {'top_especies': stats.top_especies, 'por_dia_semana': stats.por_dia_semana, 'por_mes': stats.por_mes}|tojson }};
+
+if (stats.top_especies.length) {
+  new Chart(document.getElementById('chartEspecies'), {
+    type: 'bar',
+    data: {
+      labels: stats.top_especies.map(d => d.especie),
+      datasets: [{ label: 'Capturas', data: stats.top_especies.map(d => d.capturas),
+                   backgroundColor: '#198754' }]
+    },
+    options: { indexAxis: 'y', plugins: { legend: { display: false } } }
+  });
+}
+
+if (stats.por_dia_semana.length) {
+  new Chart(document.getElementById('chartDia'), {
+    type: 'polarArea',
+    data: {
+      labels: stats.por_dia_semana.map(d => d.dia),
+      datasets: [{ data: stats.por_dia_semana.map(d => d.partes),
+                   backgroundColor: ['#0d6efd','#6610f2','#6f42c1','#d63384','#dc3545','#fd7e14','#ffc107'] }]
+    }
+  });
+}
+
+if (stats.por_mes.length) {
+  new Chart(document.getElementById('chartMes'), {
+    type: 'line',
+    data: {
+      labels: stats.por_mes.map(d => d._mes || d.mes),
+      datasets: [{ label: 'Partes', data: stats.por_mes.map(d => d.partes),
+                   borderColor: '#0d6efd', backgroundColor: 'rgba(13,110,253,.18)',
+                   tension: 0.3, fill: true }]
+    },
+    options: { plugins: { legend: { display: false } } }
+  });
+}
+</script>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>{% block title %}Huka Dashboard{% endblock %}</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.2/font/bootstrap-icons.css" rel="stylesheet">
+  <link href="https://cdn.datatables.net/2.1.8/css/dataTables.bootstrap5.min.css" rel="stylesheet">
+  <link href="{{ url_for('static', filename='css/styles.css') }}" rel="stylesheet">
+</head>
+<body class="bg-light">
+
+{% if current_user.is_authenticated %}
+<nav class="navbar navbar-expand-lg navbar-dark bg-primary mb-4 shadow-sm">
+  <div class="container-fluid">
+    <a class="navbar-brand fw-bold" href="{{ url_for('dashboard.root') }}">
+      <img src="{{ url_for('static', filename='img/logo.png') }}"
+ 	alt="Huka"
+     	width="24"
+     	height="24">
+Huka
+    </a>
+    <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#nav">
+      <span class="navbar-toggler-icon"></span>
+    </button>
+    <div class="collapse navbar-collapse" id="nav">
+      <ul class="navbar-nav me-auto">
+        <li class="nav-item"><a class="nav-link" href="{{ url_for('profile.me') }}"><i class="bi bi-person-badge"></i> Mi Perfil</a></li>
+        <li class="nav-item"><a class="nav-link" href="{{ url_for('dashboard.mapa') }}"><i class="bi bi-geo-alt"></i> {% if current_user.is_admin %}Mapa{% else %}Mi Mapa{% endif %}</a></li>
+        <li class="nav-item"><a class="nav-link" href="{{ url_for('profile.community') }}"><i class="bi bi-people"></i> Comunidad</a></li>
+        {% if current_user.is_admin %}
+        <li class="nav-item"><a class="nav-link" href="{{ url_for('dashboard.index') }}"><i class="bi bi-speedometer2"></i> Dashboard</a></li>
+        <li class="nav-item"><a class="nav-link" href="{{ url_for('dashboard.partes') }}"><i class="bi bi-list-ul"></i> Partes</a></li>
+        <li class="nav-item"><a class="nav-link" href="{{ url_for('dashboard.especies') }}"><i class="bi bi-bezier"></i> Especies</a></li>
+        <li class="nav-item"><a class="nav-link" href="{{ url_for('dashboard.encuestas') }}"><i class="bi bi-clipboard-check"></i> Encuestas</a></li>
+        <li class="nav-item"><a class="nav-link" href="{{ url_for('admin.users_list') }}"><i class="bi bi-shield-lock"></i> Admin</a></li>
+        {% endif %}
+      </ul>
+      <ul class="navbar-nav">
+        {% if current_user.is_admin %}
+        <li class="nav-item dropdown">
+          <a class="nav-link dropdown-toggle" data-bs-toggle="dropdown" href="#">
+            <i class="bi bi-download"></i> Exportar
+          </a>
+          <ul class="dropdown-menu dropdown-menu-end">
+            <li><a class="dropdown-item" href="{{ url_for('dashboard.export_all_xlsx') }}">Todo (.xlsx)</a></li>
+            <li><hr class="dropdown-divider"></li>
+            <li><a class="dropdown-item" href="{{ url_for('dashboard.export_one', dataset='partes', fmt='xlsx') }}">Partes (.xlsx)</a></li>
+            <li><a class="dropdown-item" href="{{ url_for('dashboard.export_one', dataset='partes', fmt='csv') }}">Partes (.csv)</a></li>
+            <li><a class="dropdown-item" href="{{ url_for('dashboard.export_one', dataset='especies', fmt='xlsx') }}">Especies detalle (.xlsx)</a></li>
+            <li><a class="dropdown-item" href="{{ url_for('dashboard.export_one', dataset='resumen', fmt='xlsx') }}">Resumen especies (.xlsx)</a></li>
+            <li><a class="dropdown-item" href="{{ url_for('dashboard.export_one', dataset='encuestas', fmt='xlsx') }}">Encuestas (.xlsx)</a></li>
+          </ul>
+        </li>
+        {% endif %}
+        <li class="nav-item">
+          <button id="btnRefresh" class="btn btn-outline-light btn-sm ms-2">
+            <i class="bi bi-arrow-clockwise"></i> Refrescar
+          </button>
+        </li>
+        <li class="nav-item dropdown ms-2">
+          <a class="nav-link dropdown-toggle" data-bs-toggle="dropdown" href="#">
+            <i class="bi bi-person-circle"></i> {{ current_user.username }}
+          </a>
+          <ul class="dropdown-menu dropdown-menu-end">
+            <li><a class="dropdown-item" href="{{ url_for('profile.me') }}"><i class="bi bi-person-badge"></i> Mi Perfil</a></li>
+            <li><a class="dropdown-item" href="{{ url_for('profile.diagnostico') }}"><i class="bi bi-bug"></i> Diagnóstico</a></li>
+            <li><hr class="dropdown-divider"></li>
+            <li><a class="dropdown-item" href="{{ url_for('auth.logout') }}"><i class="bi bi-box-arrow-right"></i> Cerrar sesión</a></li>
+          </ul>
+        </li>
+      </ul>
+    </div>
+  </div>
+</nav>
+{% endif %}
+
+<main class="container-fluid pb-5">
+  {% with messages = get_flashed_messages(with_categories=true) %}
+    {% if messages %}
+      <div class="row"><div class="col-12">
+      {% for cat, msg in messages %}
+        <div class="alert alert-{{ cat if cat != 'message' else 'info' }} alert-dismissible fade show" role="alert">
+          {{ msg }}
+          <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+        </div>
+      {% endfor %}
+      </div></div>
+    {% endif %}
+  {% endwith %}
+
+  {% block content %}{% endblock %}
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+<script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+<script src="https://cdn.datatables.net/2.1.8/js/dataTables.min.js"></script>
+<script src="https://cdn.datatables.net/2.1.8/js/dataTables.bootstrap5.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script>
+  document.getElementById('btnRefresh')?.addEventListener('click', async () => {
+    const btn = document.getElementById('btnRefresh');
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> Refrescando...';
+    try {
+      await fetch("{{ url_for('dashboard.api_refresh') }}", { method: 'POST' });
+      location.reload();
+    } catch (e) {
+      alert('No pude refrescar: ' + e);
+      btn.disabled = false;
+      btn.innerHTML = '<i class="bi bi-arrow-clockwise"></i> Refrescar';
+    }
+  });
+</script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

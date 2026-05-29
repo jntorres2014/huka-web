@@ -1,0 +1,92 @@
+{% extends "base.html" %}
+{% block title %}Especies - Huka{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <h2 class="mb-0"><i class="bi bi-bezier text-primary"></i> Especies capturadas</h2>
+  <div>
+    <a href="{{ url_for('dashboard.export_one', dataset='resumen', fmt='xlsx') }}" class="btn btn-success btn-sm">
+      <i class="bi bi-file-earmark-excel"></i> Resumen
+    </a>
+    <a href="{{ url_for('dashboard.export_one', dataset='especies', fmt='xlsx') }}" class="btn btn-outline-success btn-sm">
+      <i class="bi bi-file-earmark-excel"></i> Detalle
+    </a>
+  </div>
+</div>
+
+<div class="row g-3">
+  <div class="col-lg-5">
+    <div class="card shadow-sm border-0">
+      <div class="card-header bg-white"><strong>Resumen por especie</strong></div>
+      <div class="card-body">
+        <div id="loadingResumen" class="text-center text-muted py-3">
+          <div class="spinner-border spinner-border-sm"></div> Cargando...
+        </div>
+        <div class="table-responsive">
+          <table id="tblResumen" class="table table-sm table-striped d-none">
+            <thead><tr><th>Especie</th><th>Capturas</th><th>Partes</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-7">
+    <div class="card shadow-sm border-0">
+      <div class="card-header bg-white"><strong>Detalle (1 fila por especie capturada)</strong></div>
+      <div class="card-body">
+        <div id="loadingDetalle" class="text-center text-muted py-3">
+          <div class="spinner-border spinner-border-sm"></div> Cargando...
+        </div>
+        <div class="table-responsive">
+          <table id="tblDetalle" class="table table-sm table-striped d-none w-100">
+            <thead><tr><th>Fecha</th><th>Zona</th><th>Ubicación</th><th>Especie</th><th>Cantidad</th><th>Peso</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+async function load() {
+  const r = await fetch("{{ url_for('dashboard.api_especies') }}");
+  const data = await r.json();
+  if (data.error) {
+    document.getElementById('loadingResumen').textContent = 'Error: ' + data.error;
+    document.getElementById('loadingDetalle').textContent = 'Error: ' + data.error;
+    return;
+  }
+
+  // resumen
+  const resRows = (data.resumen || []).map(r => [
+    r.Especie, r['Total Capturas'], r['Partes con esta especie']
+  ]);
+  document.getElementById('loadingResumen').classList.add('d-none');
+  document.getElementById('tblResumen').classList.remove('d-none');
+  new DataTable('#tblResumen', {
+    data: resRows,
+    order: [[1, 'desc']],
+    pageLength: 15,
+    language: { search: 'Buscar:', lengthMenu: 'Mostrar _MENU_', info: '_TOTAL_ especies' }
+  });
+
+  // detalle
+  const detRows = (data.detalle || []).map(r => [
+    r.fecha || '', r.zona || '', r.ubicacion || '', r.especie || '',
+    r.cantidad ?? 0, r.peso || ''
+  ]);
+  document.getElementById('loadingDetalle').classList.add('d-none');
+  document.getElementById('tblDetalle').classList.remove('d-none');
+  new DataTable('#tblDetalle', {
+    data: detRows,
+    order: [[0, 'desc']],
+    pageLength: 25,
+    language: { search: 'Buscar:', lengthMenu: 'Mostrar _MENU_', info: '_TOTAL_ filas' }
+  });
+}
+load();
+</script>
+{% endblock %}

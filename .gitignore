@@ -1,0 +1,9 @@
+__pycache__/
+*.pyc
+.venv/
+env_huka/
+.env
+data/*.db
+exports/*.xlsx
+exports/*.csv
+pesca-huka-firebase-adminsdk-*.json

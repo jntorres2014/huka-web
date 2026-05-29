@@ -1,0 +1,156 @@
+{% extends "base.html" %}
+{% block title %}Dashboard - Huka{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <h2 class="mb-0"><i class="bi bi-speedometer2 text-primary"></i> Dashboard</h2>
+  <small class="text-muted">Datos al: {{ kpis.fetched_at or '—' }}</small>
+</div>
+
+{% if err %}
+  <div class="alert alert-danger">
+    <strong>No pude cargar los datos:</strong> {{ err }}
+    <div class="small mt-2">Verificá <code>FIREBASE_CRED_PATH</code> y conexión a internet.</div>
+  </div>
+{% else %}
+<div class="row g-3 mb-4">
+  <div class="col-6 col-md-3">
+    <div class="card shadow-sm border-0 h-100">
+      <div class="card-body">
+        <div class="text-muted small">Partes de pesca</div>
+        <div class="display-6 fw-bold text-primary">{{ kpis.total_partes }}</div>
+        <div class="small text-muted"><i class="bi bi-list-ul"></i> Total registrado</div>
+      </div>
+    </div>
+  </div>
+  <div class="col-6 col-md-3">
+    <div class="card shadow-sm border-0 h-100">
+      <div class="card-body">
+        <div class="text-muted small">Capturas totales</div>
+        <div class="display-6 fw-bold text-success">{{ kpis.total_capturas }}</div>
+        <div class="small text-muted"><i class="bi bi-bullseye"></i> Suma de cantidadTotal</div>
+      </div>
+    </div>
+  </div>
+  <div class="col-6 col-md-3">
+    <div class="card shadow-sm border-0 h-100">
+      <div class="card-body">
+        <div class="text-muted small">Usuarios activos</div>
+        <div class="display-6 fw-bold text-info">{{ kpis.usuarios_activos }}</div>
+        <div class="small text-muted"><i class="bi bi-people"></i> Que cargaron partes</div>
+      </div>
+    </div>
+  </div>
+  <div class="col-6 col-md-3">
+    <div class="card shadow-sm border-0 h-100">
+      <div class="card-body">
+        <div class="text-muted small">Especies distintas</div>
+        <div class="display-6 fw-bold text-warning">{{ kpis.especies_distintas }}</div>
+        <div class="small text-muted"><i class="bi bi-bezier"></i> Capturadas al menos 1 vez</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="row g-3 mb-4">
+  <div class="col-lg-7">
+    <div class="card shadow-sm border-0 h-100">
+      <div class="card-body">
+        <h5 class="card-title">Top 10 especies</h5>
+        <canvas id="chartEspecies" height="120"></canvas>
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-5">
+    <div class="card shadow-sm border-0 h-100">
+      <div class="card-body">
+        <h5 class="card-title">Partes por día de la semana</h5>
+        <canvas id="chartDia" height="180"></canvas>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="row g-3 mb-4">
+  <div class="col-lg-7">
+    <div class="card shadow-sm border-0 h-100">
+      <div class="card-body">
+        <h5 class="card-title">Evolución mensual de partes</h5>
+        <canvas id="chartMes" height="120"></canvas>
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-5">
+    <div class="card shadow-sm border-0 h-100">
+      <div class="card-body">
+        <h5 class="card-title">Top zonas</h5>
+        <canvas id="chartZona" height="180"></canvas>
+      </div>
+    </div>
+  </div>
+</div>
+{% endif %}
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+async function loadCharts() {
+  const r = await fetch("{{ url_for('dashboard.api_charts') }}");
+  if (!r.ok) return;
+  const data = await r.json();
+
+  // Top especies
+  if (data.top_especies?.length) {
+    new Chart(document.getElementById('chartEspecies'), {
+      type: 'bar',
+      data: {
+        labels: data.top_especies.map(d => d.especie),
+        datasets: [{ label: 'Capturas', data: data.top_especies.map(d => d.total),
+                     backgroundColor: '#0d6efd' }]
+      },
+      options: { indexAxis: 'y', plugins: { legend: { display: false } } }
+    });
+  }
+
+  // Día semana
+  if (data.por_dia?.length) {
+    new Chart(document.getElementById('chartDia'), {
+      type: 'doughnut',
+      data: {
+        labels: data.por_dia.map(d => d.dia),
+        datasets: [{ data: data.por_dia.map(d => d.partes),
+                     backgroundColor: ['#0d6efd','#6610f2','#6f42c1','#d63384','#dc3545','#fd7e14','#ffc107'] }]
+      }
+    });
+  }
+
+  // Por mes
+  if (data.por_mes?.length) {
+    new Chart(document.getElementById('chartMes'), {
+      type: 'line',
+      data: {
+        labels: data.por_mes.map(d => d.mes),
+        datasets: [{ label: 'Partes', data: data.por_mes.map(d => d.partes),
+                     borderColor: '#198754', backgroundColor: 'rgba(25,135,84,0.2)',
+                     tension: 0.3, fill: true }]
+      },
+      options: { plugins: { legend: { display: false } } }
+    });
+  }
+
+  // Por zona
+  if (data.por_zona?.length) {
+    new Chart(document.getElementById('chartZona'), {
+      type: 'bar',
+      data: {
+        labels: data.por_zona.map(d => d.zona),
+        datasets: [{ label: 'Partes', data: data.por_zona.map(d => d.partes),
+                     backgroundColor: '#fd7e14' }]
+      },
+      options: { plugins: { legend: { display: false } } }
+    });
+  }
+}
+loadCharts();
+</script>
+{% endblock %}

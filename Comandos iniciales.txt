@@ -1,0 +1,7 @@
+python -m venv huka_web
+
+.\huka_web\Scripts\actívate
+
+copy .env.example .env
+
+python app.py

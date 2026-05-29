@@ -1,0 +1,6 @@
+body { background: #f5f7fb; }
+.card { border-radius: 0.6rem; }
+.navbar-brand { letter-spacing: 0.5px; }
+.display-6 { font-size: 2rem; }
+table.dataTable thead th { background: #f8f9fa; }
+.spinner-border-sm { width: 1rem; height: 1rem; }

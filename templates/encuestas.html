@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% block title %}Encuestas - Huka{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <h2 class="mb-0"><i class="bi bi-clipboard-check text-primary"></i> Encuestas</h2>
+  <a href="{{ url_for('dashboard.export_one', dataset='encuestas', fmt='xlsx') }}" class="btn btn-success btn-sm">
+    <i class="bi bi-file-earmark-excel"></i> Exportar
+  </a>
+</div>
+
+<div class="card shadow-sm border-0">
+  <div class="card-body">
+    <div id="loading" class="text-center text-muted py-5">
+      <div class="spinner-border text-primary"></div>
+      <div class="mt-2">Cargando encuestas...</div>
+    </div>
+    <div id="errBox" class="alert alert-danger d-none"></div>
+    <div class="table-responsive">
+      <table id="tbl" class="table table-striped table-hover w-100 d-none">
+        <thead></thead><tbody></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+async function load() {
+  try {
+    const r = await fetch("{{ url_for('dashboard.api_encuestas') }}");
+    const data = await r.json();
+    if (data.error) throw new Error(data.error);
+    document.getElementById('loading').classList.add('d-none');
+    const tbl = document.getElementById('tbl');
+    tbl.classList.remove('d-none');
+
+    const rows = data.rows || [];
+    if (!rows.length) {
+      tbl.querySelector('thead').innerHTML = '<tr><th>Sin datos</th></tr>';
+      return;
+    }
+    const cols = Object.keys(rows[0]);
+    tbl.querySelector('thead').innerHTML = '<tr>' + cols.map(c => '<th>' + c + '</th>').join('') + '</tr>';
+    const body = rows.map(r => cols.map(c => r[c] ?? ''));
+
+    new DataTable('#tbl', {
+      data: body,
+      pageLength: 25,
+      scrollX: true,
+      language: { search: 'Buscar:', lengthMenu: 'Mostrar _MENU_', info: '_TOTAL_ encuestas' }
+    });
+  } catch (e) {
+    document.getElementById('loading').classList.add('d-none');
+    const err = document.getElementById('errBox');
+    err.classList.remove('d-none');
+    err.textContent = 'Error: ' + e.message;
+  }
+}
+load();
+</script>
+{% endblock %}

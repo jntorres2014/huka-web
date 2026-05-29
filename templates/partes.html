@@ -1,0 +1,93 @@
+{% extends "base.html" %}
+{% block title %}Partes - Huka{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <h2 class="mb-0"><i class="bi bi-list-ul text-primary"></i> Partes de pesca</h2>
+  <div>
+    <a href="{{ url_for('dashboard.export_one', dataset='partes', fmt='xlsx') }}" class="btn btn-success btn-sm">
+      <i class="bi bi-file-earmark-excel"></i> Excel
+    </a>
+    <a href="{{ url_for('dashboard.export_one', dataset='partes', fmt='csv') }}" class="btn btn-outline-success btn-sm">
+      <i class="bi bi-filetype-csv"></i> CSV
+    </a>
+  </div>
+</div>
+
+<div class="card shadow-sm border-0">
+  <div class="card-body">
+    <div id="loading" class="text-center text-muted py-5">
+      <div class="spinner-border text-primary"></div>
+      <div class="mt-2">Cargando partes desde Firebase...</div>
+    </div>
+    <div id="errBox" class="alert alert-danger d-none"></div>
+    <div class="table-responsive">
+      <table id="tblPartes" class="table table-striped table-hover w-100 d-none">
+        <thead>
+          <tr>
+            <th>Fecha</th>
+            <th>Usuario</th>
+            <th>Email</th>
+            <th>Zona</th>
+            <th>Ubicación</th>
+            <th>Cantidad</th>
+            <th>Especies</th>
+            <th>Duración (h)</th>
+            <th>Tipo</th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+async function loadPartes() {
+  try {
+    const r = await fetch("{{ url_for('dashboard.api_partes') }}");
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const data = await r.json();
+    if (data.error) throw new Error(data.error);
+
+    document.getElementById('loading').classList.add('d-none');
+    const tbl = document.getElementById('tblPartes');
+    tbl.classList.remove('d-none');
+
+    const rows = data.rows.map(r => [
+      r.fecha || '',
+      r.user_displayName || r.userId || '',
+      r.user_email || '',
+      r.ubicacion_zona || '',
+      r.ubicacion_nombre || '',
+      r.cantidadTotal ?? 0,
+      r.total_peces ?? 0,
+      r.duracionHoras ?? '',
+      r.tipo || ''
+    ]);
+
+    new DataTable('#tblPartes', {
+      data: rows,
+      pageLength: 25,
+      order: [[0, 'desc']],
+      language: {
+        search: 'Buscar:',
+        lengthMenu: 'Mostrar _MENU_ filas',
+        info: 'Mostrando _START_ a _END_ de _TOTAL_',
+        infoEmpty: 'Sin datos',
+        infoFiltered: '(filtrado de _MAX_)',
+        paginate: { first: '«', previous: '‹', next: '›', last: '»' },
+        zeroRecords: 'No hay coincidencias'
+      }
+    });
+  } catch (e) {
+    document.getElementById('loading').classList.add('d-none');
+    const err = document.getElementById('errBox');
+    err.classList.remove('d-none');
+    err.textContent = 'Error: ' + e.message;
+  }
+}
+loadPartes();
+</script>
+{% endblock %}
