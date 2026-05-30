@@ -56,11 +56,24 @@ def _peces_de_parte(row):
 
 
 def _matches_especie(peces, especie_filter):
+    """
+    Acepta:
+      - None / "" / [] -> matchea siempre (sin filtro)
+      - str           -> matchea si la especie del parte coincide
+      - list[str]     -> matchea si CUALQUIERA de las especies del parte
+                         coincide con alguna de la lista (OR logic)
+    """
     if not especie_filter:
         return True
-    target = (normalize_especie(especie_filter) or "").lower()
+    if isinstance(especie_filter, str):
+        targets = [especie_filter]
+    else:
+        targets = list(especie_filter)
+    targets_norm = {(normalize_especie(t) or "").lower() for t in targets if t}
+    if not targets_norm:
+        return True
     for p in peces:
-        if p["especie"].lower() == target:
+        if p["especie"].lower() in targets_norm:
             return True
     return False
 
@@ -82,8 +95,16 @@ def _format_peces_html(peces):
     return '<ul style="margin:4px 0 0 18px; padding:0;">' + "".join(items) + "</ul>"
 
 
-def species_in_data(partes_df):
-    df = _filter_coords(partes_df)
+def species_in_data(partes_df, only_with_coords=False):
+    """
+    Devuelve todas las especies presentes en los partes.
+    only_with_coords=True -> solo cuenta partes con lat/lon validas.
+    only_with_coords=False (default) -> cuenta TODAS las partes, asi el
+    dropdown muestra mas especies (incluso las que aun no tienen ubicacion).
+    """
+    if partes_df is None or partes_df.empty:
+        return []
+    df = _filter_coords(partes_df) if only_with_coords else partes_df.copy()
     if df.empty:
         return []
     counter = {}
@@ -93,6 +114,37 @@ def species_in_data(partes_df):
             counter[esp] = counter.get(esp, 0) + 1
     items = sorted(counter.items(), key=lambda kv: kv[1], reverse=True)
     return [{"especie": k, "partes": v} for k, v in items]
+
+
+def filter_by_date(partes_df, fecha_desde=None, fecha_hasta=None):
+    """
+    Filtra el DataFrame por rango de fechas. Acepta strings YYYY-MM-DD,
+    pd.Timestamp, o None. Devuelve un DataFrame (no muta el original).
+    """
+    if partes_df is None or partes_df.empty:
+        return partes_df
+    if not fecha_desde and not fecha_hasta:
+        return partes_df
+    df = partes_df.copy()
+    if "fecha" not in df.columns:
+        return df
+    df["_fecha_p"] = pd.to_datetime(df["fecha"], errors="coerce")
+    if fecha_desde:
+        try:
+            d1 = pd.to_datetime(fecha_desde)
+            df = df[df["_fecha_p"].notna() & (df["_fecha_p"] >= d1)]
+        except Exception:
+            pass
+    if fecha_hasta:
+        try:
+            d2 = pd.to_datetime(fecha_hasta)
+            # incluir todo el dia "hasta" (hasta 23:59:59)
+            d2 = d2 + pd.Timedelta(days=1) - pd.Timedelta(seconds=1)
+            df = df[df["_fecha_p"].notna() & (df["_fecha_p"] <= d2)]
+        except Exception:
+            pass
+    df = df.drop(columns=["_fecha_p"], errors="ignore")
+    return df
 
 
 def build_map(partes_df, especie_filter=None):
@@ -167,7 +219,13 @@ def render_map_html(partes_df, especie_filter=None):
     m, _n = build_map(partes_df, especie_filter=especie_filter)
     if m is None:
         if especie_filter:
-            return _placeholder("No hay partes con coordenadas y la especie <b>" + especie_filter + "</b>.")
+            if isinstance(especie_filter, (list, tuple, set)):
+                label = ", ".join(str(x) for x in especie_filter if x)
+            else:
+                label = str(especie_filter)
+            return _placeholder(
+                "No hay partes con coordenadas y la(s) especie(s) <b>" + label + "</b>."
+            )
         return _placeholder("No hay partes con coordenadas validas para mostrar en el mapa.")
     return m.get_root().render()
 

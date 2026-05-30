@@ -162,12 +162,23 @@ def mapa():
     """
     Pagina contenedora del mapa (iframe -> /mapa/folium).
     Admin ve todas las partes; usuario comun ve solo las suyas.
+    Soporta filtros: ?especie=X&desde=YYYY-MM-DD&hasta=YYYY-MM-DD
     """
     data, err = _safe_load_data()
     stats = {"total": 0, "con_coords": 0, "zonas": 0, "porcentaje": 0.0}
     especies_disponibles: list = []
+    # ?especie=A&especie=B -> multi-select
+    especie_filter = [
+        e.strip() for e in request.args.getlist("especie") if e and e.strip()
+    ]
+    desde = (request.args.get("desde") or "").strip()
+    hasta = (request.args.get("hasta") or "").strip()
+
     if not err and data is not None:
-        partes = _filtered_partes_for_user(data)
+        partes_all = _filtered_partes_for_user(data)
+        # Aplicar filtro de fechas para los KPIs y dropdown de especies
+        partes = maps.filter_by_date(partes_all, fecha_desde=desde or None,
+                                     fecha_hasta=hasta or None)
         stats["total"] = len(partes)
         if not partes.empty and "ubicacion_latitud" in partes.columns:
             mask = (
@@ -183,14 +194,18 @@ def mapa():
                 stats["porcentaje"] = round(
                     100.0 * stats["con_coords"] / stats["total"], 1
                 )
-        especies_disponibles = maps.species_in_data(partes)
-    especie_filter = (request.args.get("especie") or "").strip()
+        # Dropdown muestra TODAS las especies del usuario (no solo con coords),
+        # y se restringe al rango de fechas elegido.
+        especies_disponibles = maps.species_in_data(partes, only_with_coords=False)
+
     return render_template(
         "mapa.html",
         stats=stats,
         err=err,
         especies=especies_disponibles,
         especie_filter=especie_filter,
+        desde=desde,
+        hasta=hasta,
     )
 
 
@@ -204,8 +219,14 @@ def mapa_folium():
             f"<pre>Error: {err}</pre>", mimetype="text/html", status=500
         )
     partes = _filtered_partes_for_user(data)
-    especie_filter = (request.args.get("especie") or "").strip() or None
-    html = maps.render_map_html(partes, especie_filter=especie_filter)
+    desde = (request.args.get("desde") or "").strip() or None
+    hasta = (request.args.get("hasta") or "").strip() or None
+    if desde or hasta:
+        partes = maps.filter_by_date(partes, fecha_desde=desde, fecha_hasta=hasta)
+    especies_list = [
+        e.strip() for e in request.args.getlist("especie") if e and e.strip()
+    ]
+    html = maps.render_map_html(partes, especie_filter=especies_list or None)
     return Response(html, mimetype="text/html")
 
 
