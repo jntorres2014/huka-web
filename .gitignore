@@ -7,3 +7,4 @@ data/*.db
 exports/*.xlsx
 exports/*.csv
 pesca-huka-firebase-adminsdk-*.json
+_backup_antes_admin/

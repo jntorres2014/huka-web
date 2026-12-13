@@ -13,15 +13,61 @@
   </div>
 </div>
 
+<!-- Panel de filtros -->
+<div class="card shadow-sm border-0 mb-3">
+  <div class="card-body py-2">
+    <div class="row g-2 align-items-end">
+      <div class="col-6 col-md-2">
+        <label class="form-label mb-1 small text-muted">Desde</label>
+        <input type="date" id="fDesde" class="form-control form-control-sm">
+      </div>
+      <div class="col-6 col-md-2">
+        <label class="form-label mb-1 small text-muted">Hasta</label>
+        <input type="date" id="fHasta" class="form-control form-control-sm">
+      </div>
+      <div class="col-6 col-md-3">
+        <label class="form-label mb-1 small text-muted">Usuario</label>
+        <select id="fUsuario" class="form-select form-select-sm">
+          <option value="">Todos</option>
+        </select>
+      </div>
+      <div class="col-6 col-md-2">
+        <label class="form-label mb-1 small text-muted">Zona</label>
+        <select id="fZona" class="form-select form-select-sm">
+          <option value="">Todas</option>
+        </select>
+      </div>
+      <div class="col-6 col-md-2">
+        <label class="form-label mb-1 small text-muted">Especie</label>
+        <input type="text" id="fEspecie" class="form-control form-control-sm" placeholder="Ej: Pejerrey">
+      </div>
+      <div class="col-6 col-md-1 d-flex gap-1">
+        <button id="btnLimpiar" class="btn btn-outline-secondary btn-sm w-100" title="Limpiar filtros">
+          <i class="bi bi-x-lg"></i>
+        </button>
+      </div>
+    </div>
+    <div class="mt-1">
+      <span id="filtroInfo" class="text-muted small"></span>
+    </div>
+  </div>
+</div>
+
 <div class="card shadow-sm border-0">
   <div class="card-body">
     <div id="loading" class="text-center text-muted py-5">
       <div class="spinner-border text-primary"></div>
-      <div class="mt-2">Cargando partes desde Firebase...</div>
+      <div class="mt-2">Cargando partes...</div>
+    </div>
+    <div id="syncBox" class="alert alert-info d-none">
+      <i class="bi bi-arrow-repeat"></i>
+      <strong>Primera sincronización en progreso.</strong>
+      Esperá unos momentos y presioná <strong>Refrescar</strong> en el menú superior para ver los datos.
     </div>
     <div id="errBox" class="alert alert-danger d-none"></div>
+    <p id="clickHint" class="text-muted small d-none"><i class="bi bi-hand-index"></i> Hacé click en cualquier fila para ver las especies del parte.</p>
     <div class="table-responsive">
-      <table id="tblPartes" class="table table-striped table-hover w-100 d-none">
+      <table id="tblPartes" class="table table-striped table-hover w-100 d-none" style="cursor:pointer;">
         <thead>
           <tr>
             <th>Fecha</th>
@@ -29,7 +75,8 @@
             <th>Email</th>
             <th>Zona</th>
             <th>Ubicación</th>
-            <th>Cantidad</th>
+            <th>Capturados</th>
+            <th>Devueltos</th>
             <th>Especies</th>
             <th>Duración (h)</th>
             <th>Tipo</th>
@@ -40,10 +87,264 @@
     </div>
   </div>
 </div>
+
+<!-- Modal detalle de especies por parte -->
+<div class="modal fade" id="modalDetalleParte" tabindex="-1">
+  <div class="modal-dialog modal-lg">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title"><i class="bi bi-fish text-primary"></i> Especies del parte</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        <!-- Info del parte -->
+        <div id="modalParteInfo" class="row g-2 mb-3 text-sm"></div>
+        <!-- Tabla de especies -->
+        <div class="table-responsive">
+          <table class="table table-sm table-bordered align-middle" id="modalTblEspecies">
+            <thead class="table-light">
+              <tr>
+                <th>Especie</th>
+                <th class="text-center">Capturados</th>
+                <th class="text-center" style="color:#0d9488;">Devueltos</th>
+                <th class="text-center">Retenidos</th>
+              </tr>
+            </thead>
+            <tbody id="modalEspeciesBody"></tbody>
+            <tfoot id="modalEspeciesFoot" class="fw-bold table-light"></tfoot>
+          </table>
+        </div>
+        <div id="modalSinEspecies" class="text-muted text-center py-3 d-none">Sin especies registradas en este parte.</div>
+
+        <!-- Galería de fotos -->
+        <div id="modalFotosSection" class="mt-3 d-none">
+          <hr>
+          <h6 class="text-muted mb-2"><i class="bi bi-images"></i> Fotos</h6>
+          <div id="modalFotosGaleria" class="d-flex flex-wrap gap-2"></div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" data-bs-dismiss="modal">Cerrar</button>
+      </div>
+    </div>
+  </div>
+</div>
 {% endblock %}
 
 {% block scripts %}
+<style>
+.foto-thumb {
+  width: 100px; height: 100px;
+  object-fit: cover;
+  border-radius: 6px;
+  cursor: pointer;
+  border: 2px solid transparent;
+  transition: border-color .15s;
+}
+.foto-thumb:hover { border-color: #0d6efd; }
+</style>
 <script>
+let allRows = [];    // todos los partes cargados
+let rowById = {};    // id -> objeto raw (para lookup desde DataTable)
+let dt = null;       // instancia DataTable
+
+function fmtFecha(s) {
+  if (!s) return '';
+  const iso = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (iso) return iso[3] + '/' + iso[2] + '/' + iso[1];
+  if (/^\d{2}\/\d{2}\/\d{4}/.test(s)) return s.substring(0, 10);
+  return s;
+}
+
+// Convierte fecha a YYYY-MM-DD para comparar con inputs date
+function toIso(s) {
+  if (!s) return '';
+  const slash = s.match(/^(\d{2})\/(\d{2})\/(\d{4})/);
+  if (slash) return slash[3] + '-' + slash[2] + '-' + slash[1];
+  return s.substring(0, 10);
+}
+
+function duracionRow(r) {
+  let h = parseFloat(r.duracionHoras) || 0;
+  if (h <= 0 && r.horaInicio && r.horaFin) {
+    const ph = s => { const p = String(s).split(':'); return parseInt(p[0]||0) + parseInt(p[1]||0)/60; };
+    let d = ph(r.horaFin) - ph(r.horaInicio);
+    if (d < 0) d += 24;
+    h = Math.max(0, d);
+  }
+  return h > 0 ? parseFloat(h.toFixed(1)) : 0;
+}
+
+function rowToArr(r) {
+  return [
+    fmtFecha(r.fecha),
+    r.user_displayName || r.userId || '',
+    r.user_email || '',
+    r.ubicacion_zona || '',
+    r.ubicacion_nombre || '',
+    r.cantidadTotal ?? 0,
+    r.cantidadDevuelta ?? 0,
+    r.total_peces ?? 0,
+    duracionRow(r),
+    r.tipo || '',
+    r.id
+  ];
+}
+
+function applyFilters() {
+  if (!dt) return;
+  const desde   = document.getElementById('fDesde').value;
+  const hasta   = document.getElementById('fHasta').value;
+  const usuario = document.getElementById('fUsuario').value.toLowerCase();
+  const zona    = document.getElementById('fZona').value.toLowerCase();
+  const especie = document.getElementById('fEspecie').value.toLowerCase().trim();
+
+  const filtered = allRows.filter(r => {
+    const iso = toIso(r.fecha);
+    if (desde && iso < desde) return false;
+    if (hasta && iso > hasta) return false;
+    if (usuario && (r.user_displayName || r.userId || '').toLowerCase() !== usuario) return false;
+    if (zona    && (r.ubicacion_zona || '').toLowerCase() !== zona) return false;
+    if (especie) {
+      let found = false;
+      for (let i = 1; i <= 50; i++) {
+        const e = (r['pez_' + i + '_especie'] || '').toLowerCase();
+        if (!e) break;
+        if (e.includes(especie)) { found = true; break; }
+      }
+      if (!found) return false;
+    }
+    return true;
+  });
+
+  const total = allRows.length;
+  const info  = document.getElementById('filtroInfo');
+  if (filtered.length < total)
+    info.textContent = filtered.length + ' de ' + total + ' partes';
+  else
+    info.textContent = '';
+
+  dt.clear().rows.add(filtered.map(rowToArr)).draw();
+}
+
+function extraerEspecies(row) {
+  const peces = [];
+  for (let i = 1; i <= 50; i++) {
+    const esp = row['pez_' + i + '_especie'];
+    if (!esp) break;
+    peces.push({
+      especie: esp,
+      cantidad: row['pez_' + i + '_cantidad'] ?? 0,
+      devueltos: row['pez_' + i + '_devueltos'] ?? 0,
+      retenidos: row['pez_' + i + '_retenidos'] ?? 0,
+    });
+  }
+  return peces;
+}
+
+function calcDuracion(row) {
+  if (row.duracionHoras && parseFloat(row.duracionHoras) > 0)
+    return parseFloat(row.duracionHoras).toFixed(1) + ' h';
+  if (row.horaInicio && row.horaFin) {
+    const parseH = s => { const p = String(s).split(':'); return parseInt(p[0]||0) + parseInt(p[1]||0)/60; };
+    let d = parseH(row.horaFin) - parseH(row.horaInicio);
+    if (d < 0) d += 24;
+    if (d > 0) return d.toFixed(1) + ' h (' + row.horaInicio + ' – ' + row.horaFin + ')';
+  }
+  if (row.horaInicio || row.horaFin)
+    return (row.horaInicio || '?') + ' – ' + (row.horaFin || '?');
+  return '—';
+}
+
+function abrirModal(row) {
+  // Info del parte — campos principales (3 columnas)
+  const infoGrid = [
+    ['Fecha',      fmtFecha(row.fecha) || '—'],
+    ['Zona',       row.ubicacion_zona  || '—'],
+    ['Ubicación',  row.ubicacion_nombre || '—'],
+    ['Usuario',    row.user_displayName || row.userId || '—'],
+    ['Duración',   calcDuracion(row)],
+    ['Tipo',       row.tipo     || '—'],
+    ['Modalidad',  row.modalidad || '—'],
+    ['Cañas',      row.canas != null && row.canas !== '' ? row.canas : '—'],
+    ['Estado',     row.estado   || '—'],
+  ];
+  let infoHtml = infoGrid.map(([k, v]) =>
+    `<div class="col-6 col-md-4"><span class="text-muted small">${k}</span><div class="fw-semibold">${v}</div></div>`
+  ).join('');
+
+  // Observaciones (ancho completo si existe)
+  if (row.observaciones && row.observaciones.trim()) {
+    infoHtml += `<div class="col-12 mt-1">
+      <span class="text-muted small">Observaciones</span>
+      <div class="fw-semibold" style="white-space:pre-line;">${row.observaciones}</div>
+    </div>`;
+  }
+
+  document.getElementById('modalParteInfo').innerHTML = infoHtml;
+
+  // Especies
+  const peces = extraerEspecies(row);
+  const tbody = document.getElementById('modalEspeciesBody');
+  const tfoot = document.getElementById('modalEspeciesFoot');
+  const sinEsp = document.getElementById('modalSinEspecies');
+
+  tbody.innerHTML = '';
+  tfoot.innerHTML = '';
+
+  if (!peces.length) {
+    sinEsp.classList.remove('d-none');
+    document.getElementById('modalTblEspecies').classList.add('d-none');
+  } else {
+    sinEsp.classList.add('d-none');
+    document.getElementById('modalTblEspecies').classList.remove('d-none');
+
+    let totCap = 0, totDev = 0, totRet = 0;
+    peces.forEach(p => {
+      totCap += p.cantidad; totDev += p.devueltos; totRet += p.retenidos;
+      const devColor = p.devueltos > 0 ? 'style="color:#0d9488;font-weight:600;"' : '';
+      tbody.innerHTML += `<tr>
+        <td>🐟 ${p.especie}</td>
+        <td class="text-center">${p.cantidad}</td>
+        <td class="text-center" ${devColor}>${p.devueltos > 0 ? '↩ ' + p.devueltos : '—'}</td>
+        <td class="text-center">${p.retenidos || '—'}</td>
+      </tr>`;
+    });
+    tfoot.innerHTML = `<tr>
+      <td>Total</td>
+      <td class="text-center">${totCap}</td>
+      <td class="text-center" style="color:#0d9488;">${totDev > 0 ? '↩ ' + totDev : '—'}</td>
+      <td class="text-center">${totRet || '—'}</td>
+    </tr>`;
+  }
+
+  // Fotos
+  const fotosSection = document.getElementById('modalFotosSection');
+  const fotosGaleria = document.getElementById('modalFotosGaleria');
+  fotosGaleria.innerHTML = '';
+  // fotos puede ser array (DB local) o string con comas (Firebase legacy)
+  let fotos = row.fotos || [];
+  if (typeof fotos === 'string') {
+    fotos = fotos.split(',').map(u => u.trim()).filter(u => u);
+  }
+  if (fotos.length > 0) {
+    fotosSection.classList.remove('d-none');
+    fotos.forEach(url => {
+      const img = document.createElement('img');
+      img.src = url;
+      img.className = 'foto-thumb';
+      img.title = 'Ver foto';
+      img.onclick = () => window.open(url, '_blank');
+      img.onerror = () => img.style.display = 'none';
+      fotosGaleria.appendChild(img);
+    });
+  } else {
+    fotosSection.classList.add('d-none');
+  }
+
+  new bootstrap.Modal(document.getElementById('modalDetalleParte')).show();
+}
+
 async function loadPartes() {
   try {
     const r = await fetch("{{ url_for('dashboard.api_partes') }}");
@@ -51,24 +352,31 @@ async function loadPartes() {
     const data = await r.json();
     if (data.error) throw new Error(data.error);
 
+    allRows = data.rows;
+    rowById = {};
+    allRows.forEach(r => { if (r.id) rowById[r.id] = r; });
+
     document.getElementById('loading').classList.add('d-none');
-    const tbl = document.getElementById('tblPartes');
-    tbl.classList.remove('d-none');
 
-    const rows = data.rows.map(r => [
-      r.fecha || '',
-      r.user_displayName || r.userId || '',
-      r.user_email || '',
-      r.ubicacion_zona || '',
-      r.ubicacion_nombre || '',
-      r.cantidadTotal ?? 0,
-      r.total_peces ?? 0,
-      r.duracionHoras ?? '',
-      r.tipo || ''
-    ]);
+    if (!allRows || allRows.length === 0) {
+      document.getElementById('syncBox').classList.remove('d-none');
+      return;
+    }
 
-    new DataTable('#tblPartes', {
-      data: rows,
+    // Poblar selects de usuario y zona con valores únicos
+    const usuarios = [...new Set(allRows.map(r => r.user_displayName || r.userId || '').filter(Boolean))].sort();
+    const zonas    = [...new Set(allRows.map(r => r.ubicacion_zona || '').filter(Boolean))].sort();
+    const selU = document.getElementById('fUsuario');
+    const selZ = document.getElementById('fZona');
+    usuarios.forEach(u => { const o = document.createElement('option'); o.value = u.toLowerCase(); o.textContent = u; selU.appendChild(o); });
+    zonas.forEach(z => { const o = document.createElement('option'); o.value = z.toLowerCase(); o.textContent = z; selZ.appendChild(o); });
+
+    document.getElementById('clickHint').classList.remove('d-none');
+    document.getElementById('tblPartes').classList.remove('d-none');
+
+    dt = new DataTable('#tblPartes', {
+      data: allRows.map(rowToArr),
+      columnDefs: [{ targets: -1, visible: false }],
       pageLength: 25,
       order: [[0, 'desc']],
       language: {
@@ -81,6 +389,30 @@ async function loadPartes() {
         zeroRecords: 'No hay coincidencias'
       }
     });
+
+    // Click en fila → abrir modal
+    document.getElementById('tblPartes').addEventListener('click', function(e) {
+      const tr = e.target.closest('tr');
+      if (!tr || !tr.parentElement || tr.parentElement.tagName === 'THEAD') return;
+      const rowData = dt.row(tr).data();
+      if (!rowData) return;
+      const id = rowData[rowData.length - 1];
+      if (rowById[id]) abrirModal(rowById[id]);
+    });
+
+    // Filtros
+    ['fDesde','fHasta','fUsuario','fZona','fEspecie'].forEach(id => {
+      document.getElementById(id).addEventListener('change', applyFilters);
+    });
+    document.getElementById('fEspecie').addEventListener('input', applyFilters);
+    document.getElementById('btnLimpiar').addEventListener('click', () => {
+      ['fDesde','fHasta','fEspecie'].forEach(id => document.getElementById(id).value = '');
+      document.getElementById('fUsuario').value = '';
+      document.getElementById('fZona').value = '';
+      document.getElementById('filtroInfo').textContent = '';
+      dt.clear().rows.add(allRows.map(rowToArr)).draw();
+    });
+
   } catch (e) {
     document.getElementById('loading').classList.add('d-none');
     const err = document.getElementById('errBox');

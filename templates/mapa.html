@@ -51,8 +51,8 @@
 <div class="card shadow-sm border-0 mb-3">
   <div class="card-body py-2">
     <form method="get" id="mapaFilterForm" class="row g-2 align-items-end">
-      <div class="col-md-4">
-        <label class="form-label mb-1 small text-muted">🐟 Especies (podés elegir varias)</label>
+      <div class="col-md-3">
+        <label class="form-label mb-1 small text-muted">🐟 Especies (varias)</label>
         <select name="especie" id="especies-select" multiple placeholder="Buscar especie...">
           {% for e in especies %}
           <option value="{{ e.especie }}"
@@ -63,18 +63,29 @@
         </select>
       </div>
       <div class="col-md-3">
+        <label class="form-label mb-1 small text-muted">🎣 Modalidad (varias)</label>
+        <select name="modalidad" id="modalidad-select" multiple placeholder="Elegir modalidad...">
+          {% for m in modalidades %}
+          <option value="{{ m }}"
+            {% if m in modalidad_filter %}selected{% endif %}>
+            {{ m }}
+          </option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-md-2">
         <label class="form-label mb-1 small text-muted">📅 Desde</label>
         <input type="date" name="desde" value="{{ desde or '' }}" class="form-control">
       </div>
-      <div class="col-md-3">
+      <div class="col-md-2">
         <label class="form-label mb-1 small text-muted">📅 Hasta</label>
         <input type="date" name="hasta" value="{{ hasta or '' }}" class="form-control">
       </div>
-      <div class="col-md-2 d-flex gap-1">
+      <div class="col-md-2 d-flex gap-1 align-items-end">
         <button class="btn btn-primary flex-grow-1" type="submit">
           <i class="bi bi-funnel"></i> Aplicar
         </button>
-        {% if especie_filter or desde or hasta %}
+        {% if especie_filter or modalidad_filter or desde or hasta %}
         <a href="{{ url_for('dashboard.mapa') }}" class="btn btn-outline-secondary" title="Limpiar">
           <i class="bi bi-x-circle"></i>
         </a>
@@ -82,7 +93,8 @@
       </div>
       <div class="col-12 small text-muted pt-1">
         {% set tags = [] %}
-        {% if especie_filter %}{% set _ = tags.append('especies <b>' ~ (especie_filter|join(', ')) ~ '</b>') %}{% endif %}
+        {% if especie_filter %}{% set _ = tags.append('especie <b>' ~ (especie_filter|join(', ')) ~ '</b>') %}{% endif %}
+        {% if modalidad_filter %}{% set _ = tags.append('modalidad <b>' ~ (modalidad_filter|join(', ')) ~ '</b>') %}{% endif %}
         {% if desde %}{% set _ = tags.append('desde <b>' ~ desde ~ '</b>') %}{% endif %}
         {% if hasta %}{% set _ = tags.append('hasta <b>' ~ hasta ~ '</b>') %}{% endif %}
         {% if tags %}
@@ -101,8 +113,15 @@
           new TomSelect('#especies-select', {
             plugins: ['remove_button'],
             maxItems: null,
-            placeholder: 'Escribí para buscar y elegir una o varias especies...',
+            placeholder: 'Escribí para buscar especie...',
             persist: false,
+          });
+          new TomSelect('#modalidad-select', {
+            plugins: ['remove_button'],
+            maxItems: null,
+            placeholder: 'Elegir modalidad...',
+            persist: false,
+            create: false,
           });
         }
       });
@@ -116,6 +135,9 @@
     {% for esp in especie_filter %}
       {% set _ = qs.append('especie=' ~ esp|urlencode) %}
     {% endfor %}
+    {% for mod in modalidad_filter %}
+      {% set _ = qs.append('modalidad=' ~ mod|urlencode) %}
+    {% endfor %}
     {% if desde %}{% set _ = qs.append('desde=' ~ desde|urlencode) %}{% endif %}
     {% if hasta %}{% set _ = qs.append('hasta=' ~ hasta|urlencode) %}{% endif %}
     <iframe
@@ -127,10 +149,215 @@
 </div>
 
 <p class="small text-muted mt-2 mb-0">
-  El popup de cada marcador (click) lista las especies pescadas con su cantidad y peso.
-  El tooltip (hover) muestra ubicación, fecha y las primeras 3 especies.
-  Usá el control de capas (esquina superior derecha del mapa) para alternar tiles
-  o mostrar/ocultar el cluster.
+  Click en los marcadores para ver detalles. Usá el control de capas (esquina superior derecha)
+  para alternar tiles.
+  · <i class="bi bi-bounding-box"></i> <strong>Dibujá un rectángulo</strong> en el mapa para calcular el esfuerzo de pesca del área seleccionada.
 </p>
+
+<!-- Panel de esfuerzo de pesca — aparece al dibujar un rectángulo -->
+<div id="esfuerzoPanel" class="card shadow border-0 mt-3 d-none">
+  <div class="card-header d-flex justify-content-between align-items-center bg-primary text-white py-2">
+    <span><i class="bi bi-bounding-box"></i> Esfuerzo de pesca — área seleccionada</span>
+    <button type="button" class="btn-close btn-close-white btn-sm" id="btnCerrarEsfuerzo"></button>
+  </div>
+  <div class="card-body">
+    <div id="esfuerzoContent"></div>
+  </div>
+</div>
+
 {% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+// ── Normalización de fecha ────────────────────────────────────────────
+function fmtFecha(s) {
+  if (!s) return '';
+  const iso = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (iso) return iso[3] + '/' + iso[2] + '/' + iso[1];
+  return s.substring(0, 10);
+}
+
+// ── Carga de partes ───────────────────────────────────────────────────
+let partesData = [];
+async function cargarPartes() {
+  try {
+    const r = await fetch("{{ url_for('dashboard.api_partes') }}");
+    if (!r.ok) return;
+    const data = await r.json();
+    partesData = (data.rows || []).filter(p =>
+      p.ubicacion_latitud && p.ubicacion_longitud &&
+      String(p.ubicacion_latitud) !== '' && String(p.ubicacion_longitud) !== ''
+    );
+  } catch(e) { console.warn('No se pudo cargar partes para esfuerzo:', e); }
+}
+cargarPartes();
+
+// ── Cálculo de esfuerzo de pesca ──────────────────────────────────────
+function calcEsfuerzo(partes) {
+  const n = partes.length;
+  if (!n) return null;
+
+  let totCap = 0, totDev = 0, totHoras = 0, totRodHoras = 0, partesConCanas = 0;
+  const especiesCount = {};
+
+  partes.forEach(p => {
+    const cap  = Number(p.cantidadTotal)  || 0;
+
+    // Devueltos: cantidadDevuelta suele ser 0; sumar pez_N_devueltos como fuente real
+    let dev = Number(p.cantidadDevuelta) || 0;
+    if (dev === 0) {
+      for (let i = 1; i <= 50; i++) {
+        const d = p['pez_' + i + '_devueltos'];
+        if (d === undefined || d === null || d === '') break;
+        dev += Number(d) || 0;
+      }
+    }
+
+    // Horas: duracionHoras puede ser null; calcular desde horaInicio/horaFin como fallback
+    let hs = parseFloat(p.duracionHoras) || 0;
+    if (hs <= 0 && p.horaInicio && p.horaFin) {
+      const _parseH = s => {
+        const pts = String(s).split(':');
+        return parseInt(pts[0] || 0) + (parseInt(pts[1] || 0) / 60);
+      };
+      let delta = _parseH(p.horaFin) - _parseH(p.horaInicio);
+      if (delta < 0) delta += 24;
+      hs = Math.max(0, delta);
+    }
+
+    const canas = Number(p.canas) || 0;
+
+    totCap   += cap;
+    totDev   += dev;
+    totHoras += hs;
+    if (canas > 0) { totRodHoras += hs * canas; partesConCanas++; }
+
+    // Contar especies en el área
+    for (let i = 1; i <= 50; i++) {
+      const esp = p['pez_' + i + '_especie'];
+      if (!esp) break;
+      especiesCount[esp] = (especiesCount[esp] || 0) + (Number(p['pez_' + i + '_cantidad']) || 0);
+    }
+  });
+
+  const cpue = totHoras > 0 ? (totCap / totHoras).toFixed(2) : null;
+  const cpueCana = totRodHoras > 0 ? (totCap / totRodHoras).toFixed(2) : null;
+  const tasaDev = totCap > 0 ? ((totDev / totCap) * 100).toFixed(1) : null;
+
+  // Top 3 especies del área
+  const topEsp = Object.entries(especiesCount)
+    .sort((a, b) => b[1] - a[1]).slice(0, 5);
+
+  return {
+    n, totCap, totDev, tasaDev,
+    totHoras: totHoras.toFixed(1),
+    cpue, cpueCana, partesConCanas,
+    promCap: (totCap / n).toFixed(1),
+    promHoras: (totHoras / n).toFixed(1),
+    topEsp
+  };
+}
+
+// ── Renderizado del panel ─────────────────────────────────────────────
+function mostrarEsfuerzo(m) {
+  const panel = document.getElementById('esfuerzoPanel');
+  const content = document.getElementById('esfuerzoContent');
+  if (!m) {
+    content.innerHTML = '<div class="text-muted text-center py-2">No hay partes con coordenadas en el área seleccionada.</div>';
+    panel.classList.remove('d-none');
+    return;
+  }
+
+  const cpueHtml = m.cpue !== null
+    ? `<span class="fw-bold text-primary">${m.cpue}</span> <span class="text-muted small">cap/hora</span>`
+    : '<span class="text-muted small">Sin datos de duración</span>';
+
+  const cpueCanaHtml = m.cpueCana !== null
+    ? `<span class="fw-bold text-info">${m.cpueCana}</span> <span class="text-muted small">cap/caña·hora</span>`
+    : '<span class="text-muted small">—</span>';
+
+  const tasaHtml = m.tasaDev !== null
+    ? `<span class="fw-bold" style="color:#0d9488;">${m.tasaDev}%</span>`
+    : '—';
+
+  const topEspHtml = m.topEsp.length
+    ? m.topEsp.map(([e, c]) =>
+        `<span class="badge bg-light text-dark border me-1">🐟 ${e} <b>(${c})</b></span>`
+      ).join('')
+    : '<span class="text-muted small">—</span>';
+
+  content.innerHTML = `
+    <div class="row g-3 mb-3">
+      <div class="col-6 col-md-3">
+        <div class="text-muted small">Partes seleccionados</div>
+        <div class="h4 fw-bold mb-0">${m.n}</div>
+      </div>
+      <div class="col-6 col-md-3">
+        <div class="text-muted small">Total capturas</div>
+        <div class="h4 fw-bold mb-0 text-success">${m.totCap}</div>
+      </div>
+      <div class="col-6 col-md-3">
+        <div class="text-muted small">Devueltos al agua</div>
+        <div class="h4 fw-bold mb-0" style="color:#0d9488;">${m.totDev} <span class="fs-6 fw-normal">(${tasaHtml})</span></div>
+      </div>
+      <div class="col-6 col-md-3">
+        <div class="text-muted small">Esfuerzo total</div>
+        <div class="h4 fw-bold mb-0 text-warning">${m.totHoras} h</div>
+      </div>
+    </div>
+    <div class="row g-3 mb-3">
+      <div class="col-6 col-md-3">
+        <div class="text-muted small">CPUE</div>
+        <div class="h5 mb-0">${cpueHtml}</div>
+      </div>
+      <div class="col-6 col-md-3">
+        <div class="text-muted small">CPUE por caña·hora</div>
+        <div class="h5 mb-0">${cpueCanaHtml}</div>
+        ${m.partesConCanas < m.n ? `<div class="text-muted" style="font-size:11px;">(basado en ${m.partesConCanas} partes con cañas)</div>` : ''}
+      </div>
+      <div class="col-6 col-md-3">
+        <div class="text-muted small">Promedio cap./parte</div>
+        <div class="h5 mb-0 fw-bold">${m.promCap}</div>
+      </div>
+      <div class="col-6 col-md-3">
+        <div class="text-muted small">Promedio horas/parte</div>
+        <div class="h5 mb-0 fw-bold">${m.promHoras} h</div>
+      </div>
+    </div>
+    <div>
+      <div class="text-muted small mb-1">Especies más capturadas en el área</div>
+      <div>${topEspHtml}</div>
+    </div>
+  `;
+  panel.classList.remove('d-none');
+}
+
+// ── Listener de postMessage desde el iframe del mapa ─────────────────
+window.addEventListener('message', function(e) {
+  if (!e.data || !e.data.type) return;
+
+  if (e.data.type === 'huka_esfuerzo_bounds') {
+    const { north, south, east, west } = e.data;
+    const seleccionados = partesData.filter(p => {
+      const lat = parseFloat(p.ubicacion_latitud);
+      const lon = parseFloat(p.ubicacion_longitud);
+      return lat >= south && lat <= north && lon >= west && lon <= east;
+    });
+    const metricas = calcEsfuerzo(seleccionados);
+    mostrarEsfuerzo(metricas);
+  }
+
+  if (e.data.type === 'huka_esfuerzo_clear') {
+    document.getElementById('esfuerzoPanel').classList.add('d-none');
+  }
+});
+
+// ── Botón cerrar panel ────────────────────────────────────────────────
+document.addEventListener('DOMContentLoaded', function() {
+  document.getElementById('btnCerrarEsfuerzo').addEventListener('click', function() {
+    document.getElementById('esfuerzoPanel').classList.add('d-none');
+  });
+});
+</script>
 {% endblock %}

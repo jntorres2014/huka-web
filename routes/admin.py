@@ -4,55 +4,55 @@ from __future__ import annotations
 from flask import (
     Blueprint, current_app, flash, redirect, render_template, request, url_for,
 )
-from flask_login import current_user
+from flask_login import current_user, login_required
 
 from extensions import db
 from models import User
-from utils import admin_required
 
 admin_bp = Blueprint("admin", __name__, url_prefix="/admin")
 
 
 @admin_bp.route("/usuarios")
-@admin_required
+@login_required
 def users_list():
     users = User.query.order_by(User.created_at.desc()).all()
     return render_template("admin/usuarios.html", users=users)
 
 
-@admin_bp.route("/usuarios/<int:user_id>/toggle-admin", methods=["POST"])
-@admin_required
-def toggle_admin(user_id: int):
-    user = db.session.get(User, user_id)
-    if not user:
-        flash("Usuario no encontrado.", "danger")
-        return redirect(url_for("admin.users_list"))
-    if user.id == current_user.id:
-        flash("No podes cambiar tu propio rol.", "warning")
-        return redirect(url_for("admin.users_list"))
-    user.is_admin = not user.is_admin
-    db.session.commit()
-    estado = "admin" if user.is_admin else "usuario"
-    flash(f"{user.username} ahora es {estado}.", "success")
-    return redirect(url_for("admin.users_list"))
+@admin_bp.route("/usuarios/crear", methods=["POST"])
+@login_required
+def create_user():
+    username = (request.form.get("username") or "").strip()
+    email = (request.form.get("email") or "").strip().lower()
+    password = (request.form.get("password") or "").strip()
 
+    errors = []
+    if len(username) < 3:
+        errors.append("El usuario debe tener al menos 3 caracteres.")
+    if "@" not in email or "." not in email:
+        errors.append("El email no parece válido.")
+    if len(password) < 6:
+        errors.append("La contraseña debe tener al menos 6 caracteres.")
+    if User.query.filter_by(username=username).first():
+        errors.append(f"El usuario '{username}' ya existe.")
+    if User.query.filter_by(email=email).first():
+        errors.append(f"El email '{email}' ya está registrado.")
 
-@admin_bp.route("/usuarios/<int:user_id>/edit", methods=["POST"])
-@admin_required
-def edit_user(user_id: int):
-    user = db.session.get(User, user_id)
-    if not user:
-        flash("Usuario no encontrado.", "danger")
+    if errors:
+        for e in errors:
+            flash(e, "danger")
         return redirect(url_for("admin.users_list"))
-    user.firebase_uid = (request.form.get("firebase_uid") or "").strip() or None
-    user.display_name = (request.form.get("display_name") or "").strip() or None
+
+    user = User(username=username, email=email)
+    user.set_password(password)
+    db.session.add(user)
     db.session.commit()
-    flash(f"Cuenta de {user.username} actualizada.", "success")
+    flash(f"Cuenta de {username} creada correctamente.", "success")
     return redirect(url_for("admin.users_list"))
 
 
 @admin_bp.route("/usuarios/<int:user_id>/reset-password", methods=["POST"])
-@admin_required
+@login_required
 def reset_password(user_id: int):
     user = db.session.get(User, user_id)
     if not user:
@@ -69,7 +69,7 @@ def reset_password(user_id: int):
 
 
 @admin_bp.route("/usuarios/<int:user_id>/delete", methods=["POST"])
-@admin_required
+@login_required
 def delete_user(user_id: int):
     user = db.session.get(User, user_id)
     if not user:
@@ -78,11 +78,9 @@ def delete_user(user_id: int):
     if user.id == current_user.id:
         flash("No podes borrar tu propia cuenta.", "warning")
         return redirect(url_for("admin.users_list"))
-    if user.is_admin:
-        admins = User.query.filter_by(is_admin=True).count()
-        if admins <= 1:
-            flash("No podes borrar al unico admin que queda.", "warning")
-            return redirect(url_for("admin.users_list"))
+    if User.query.count() <= 1:
+        flash("No podes borrar la unica cuenta que queda.", "warning")
+        return redirect(url_for("admin.users_list"))
     username = user.username
     db.session.delete(user)
     db.session.commit()
@@ -94,7 +92,7 @@ def delete_user(user_id: int):
 # Inspector raw de Firestore (para debuggear esquemas)
 # ---------------------------------------------------------------------------
 @admin_bp.route("/inspect")
-@admin_required
+@login_required
 def inspect():
     """
     Navegador de Firestore. Soporta paths arbitrarios:

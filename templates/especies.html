@@ -4,10 +4,10 @@
 <div class="d-flex justify-content-between align-items-center mb-3">
   <h2 class="mb-0"><i class="bi bi-bezier text-primary"></i> Especies capturadas</h2>
   <div>
-    <a href="{{ url_for('dashboard.export_one', dataset='resumen', fmt='xlsx') }}" class="btn btn-success btn-sm">
+    <a href="{{ url_for('dashboard.export_one', dataset='especies_resumen', fmt='xlsx') }}" class="btn btn-success btn-sm">
       <i class="bi bi-file-earmark-excel"></i> Resumen
     </a>
-    <a href="{{ url_for('dashboard.export_one', dataset='especies', fmt='xlsx') }}" class="btn btn-outline-success btn-sm">
+    <a href="{{ url_for('dashboard.export_one', dataset='especies_detalle', fmt='xlsx') }}" class="btn btn-outline-success btn-sm">
       <i class="bi bi-file-earmark-excel"></i> Detalle
     </a>
   </div>
@@ -21,9 +21,10 @@
         <div id="loadingResumen" class="text-center text-muted py-3">
           <div class="spinner-border spinner-border-sm"></div> Cargando...
         </div>
+        <p class="text-muted small mb-1"><i class="bi bi-hand-index"></i> Hacé click en una especie para ver el detalle.</p>
         <div class="table-responsive">
-          <table id="tblResumen" class="table table-sm table-striped d-none">
-            <thead><tr><th>Especie</th><th>Capturas</th><th>Partes</th></tr></thead>
+          <table id="tblResumen" class="table table-sm table-striped table-hover d-none" style="cursor:pointer;">
+            <thead><tr><th>Especie</th><th>Capturas</th><th>Devueltos</th><th>Partes</th></tr></thead>
             <tbody></tbody>
           </table>
         </div>
@@ -39,10 +40,41 @@
         </div>
         <div class="table-responsive">
           <table id="tblDetalle" class="table table-sm table-striped d-none w-100">
-            <thead><tr><th>Fecha</th><th>Zona</th><th>Ubicación</th><th>Especie</th><th>Cantidad</th><th>Peso</th></tr></thead>
+            <thead><tr><th>Fecha</th><th>Zona</th><th>Ubicación</th><th>Especie</th><th>Capturados</th><th>Devueltos</th><th>Retenidos</th></tr></thead>
             <tbody></tbody>
           </table>
         </div>
+      </div>
+    </div>
+  </div>
+</div>
+<!-- Modal detalle por especie -->
+<div class="modal fade" id="modalEspecie" tabindex="-1">
+  <div class="modal-dialog modal-xl">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title"><i class="bi bi-fish text-primary"></i> <span id="modalEspecieNombre"></span></h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        <!-- KPIs de la especie -->
+        <div id="modalEspecieKpis" class="row g-2 mb-3"></div>
+        <!-- Top zonas -->
+        <div id="modalEspecieZonas" class="mb-3 d-none">
+          <h6 class="text-muted small mb-1">Zonas donde se capturó</h6>
+          <div id="modalEspecieZonasBadges"></div>
+        </div>
+        <!-- Tabla de partes -->
+        <h6 class="text-muted small mb-1">Partes con esta especie</h6>
+        <div class="table-responsive">
+          <table id="tblEspecieDetalle" class="table table-sm table-striped w-100">
+            <thead><tr><th>Fecha</th><th>Zona</th><th>Ubicación</th><th class="text-center">Capturados</th><th class="text-center">Devueltos</th><th class="text-center">Retenidos</th></tr></thead>
+            <tbody id="tblEspecieDetalleTbody"></tbody>
+          </table>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" data-bs-dismiss="modal">Cerrar</button>
       </div>
     </div>
   </div>
@@ -51,6 +83,16 @@
 
 {% block scripts %}
 <script>
+function fmtFecha(s) {
+  if (!s) return '';
+  const iso = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (iso) return iso[3] + '/' + iso[2] + '/' + iso[1];
+  if (/^\d{2}\/\d{2}\/\d{4}/.test(s)) return s.substring(0, 10);
+  return s;
+}
+
+let detalleData = [];  // todas las filas de detalle, para filtrar en el modal
+
 async function load() {
   const r = await fetch("{{ url_for('dashboard.api_especies') }}");
   const data = await r.json();
@@ -60,23 +102,34 @@ async function load() {
     return;
   }
 
-  // resumen
+  detalleData = data.detalle || [];
+
+  // Resumen
   const resRows = (data.resumen || []).map(r => [
-    r.Especie, r['Total Capturas'], r['Partes con esta especie']
+    r.Especie, r['Total Capturas'], r['Total Devueltos'] ?? 0, r['Partes con esta especie']
   ]);
   document.getElementById('loadingResumen').classList.add('d-none');
   document.getElementById('tblResumen').classList.remove('d-none');
-  new DataTable('#tblResumen', {
+  const dtRes = new DataTable('#tblResumen', {
     data: resRows,
     order: [[1, 'desc']],
     pageLength: 15,
     language: { search: 'Buscar:', lengthMenu: 'Mostrar _MENU_', info: '_TOTAL_ especies' }
   });
 
-  // detalle
-  const detRows = (data.detalle || []).map(r => [
-    r.fecha || '', r.zona || '', r.ubicacion || '', r.especie || '',
-    r.cantidad ?? 0, r.peso || ''
+  // Click en fila del resumen → modal de detalle
+  document.getElementById('tblResumen').addEventListener('click', function(e) {
+    const tr = e.target.closest('tr');
+    if (!tr || !tr.parentElement || tr.parentElement.tagName === 'THEAD') return;
+    const rowData = dtRes.row(tr).data();
+    if (!rowData) return;
+    abrirModalEspecie(rowData[0]);
+  });
+
+  // Detalle
+  const detRows = detalleData.map(r => [
+    fmtFecha(r.fecha), r.zona || '', r.ubicacion || '', r.especie || '',
+    r.cantidad ?? 0, r.devueltos ?? 0, r.retenidos ?? 0
   ]);
   document.getElementById('loadingDetalle').classList.add('d-none');
   document.getElementById('tblDetalle').classList.remove('d-none');
@@ -87,6 +140,59 @@ async function load() {
     language: { search: 'Buscar:', lengthMenu: 'Mostrar _MENU_', info: '_TOTAL_ filas' }
   });
 }
+
+function abrirModalEspecie(especie) {
+  const filas = detalleData.filter(r => r.especie === especie);
+  if (!filas.length) return;
+
+  document.getElementById('modalEspecieNombre').textContent = especie;
+
+  // KPIs
+  const totCap = filas.reduce((a, r) => a + (r.cantidad ?? 0), 0);
+  const totDev = filas.reduce((a, r) => a + (r.devueltos ?? 0), 0);
+  const tasaDev = totCap > 0 ? ((totDev / totCap) * 100).toFixed(1) : '0.0';
+  const nPartes = new Set(filas.map(r => r.fecha + r.ubicacion)).size;
+  document.getElementById('modalEspecieKpis').innerHTML = `
+    <div class="col-6 col-md-3"><div class="card border-0 bg-light text-center p-2">
+      <div class="fw-bold fs-4 text-success">${totCap}</div><div class="small text-muted">Total capturados</div>
+    </div></div>
+    <div class="col-6 col-md-3"><div class="card border-0 bg-light text-center p-2">
+      <div class="fw-bold fs-4" style="color:#0d9488;">${totDev}</div><div class="small text-muted">Devueltos (${tasaDev}%)</div>
+    </div></div>
+    <div class="col-6 col-md-3"><div class="card border-0 bg-light text-center p-2">
+      <div class="fw-bold fs-4 text-primary">${filas.length}</div><div class="small text-muted">Registros</div>
+    </div></div>
+    <div class="col-6 col-md-3"><div class="card border-0 bg-light text-center p-2">
+      <div class="fw-bold fs-4 text-warning">${new Set(filas.map(r => r.zona).filter(Boolean)).size}</div><div class="small text-muted">Zonas distintas</div>
+    </div></div>`;
+
+  // Top zonas
+  const zonaCnt = {};
+  filas.forEach(r => { if (r.zona) zonaCnt[r.zona] = (zonaCnt[r.zona] || 0) + (r.cantidad ?? 0); });
+  const topZonas = Object.entries(zonaCnt).sort((a,b) => b[1]-a[1]).slice(0, 6);
+  if (topZonas.length) {
+    document.getElementById('modalEspecieZonas').classList.remove('d-none');
+    document.getElementById('modalEspecieZonasBadges').innerHTML =
+      topZonas.map(([z, c]) => `<span class="badge bg-secondary me-1 mb-1">${z} <strong>(${c})</strong></span>`).join('');
+  } else {
+    document.getElementById('modalEspecieZonas').classList.add('d-none');
+  }
+
+  // Tabla de partes
+  document.getElementById('tblEspecieDetalleTbody').innerHTML = filas
+    .sort((a, b) => (b.fecha || '') > (a.fecha || '') ? 1 : -1)
+    .map(r => `<tr>
+      <td>${fmtFecha(r.fecha)}</td>
+      <td>${r.zona || '—'}</td>
+      <td>${r.ubicacion || '—'}</td>
+      <td class="text-center fw-bold text-success">${r.cantidad ?? 0}</td>
+      <td class="text-center" style="color:#0d9488;">${r.devueltos ? '↩ '+r.devueltos : '—'}</td>
+      <td class="text-center">${r.retenidos || '—'}</td>
+    </tr>`).join('');
+
+  new bootstrap.Modal(document.getElementById('modalEspecie')).show();
+}
+
 load();
 </script>
 {% endblock %}

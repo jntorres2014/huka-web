@@ -114,6 +114,7 @@
       <p class="subtitle">Iniciá sesión para entrar a tu bitácora.</p>
 
       <form method="POST">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <div class="form-floating mb-3">
           <input type="text" name="identifier" id="identifier"
                  class="form-control" placeholder="usuario o email" autofocus required>
@@ -135,12 +136,6 @@
         </button>
       </form>
 
-      {% if config.ALLOW_REGISTRATION %}
-      <hr class="my-4">
-      <p class="text-center text-muted small mb-0">
-        ¿Todavía no tenés cuenta? <a href="{{ url_for('auth.register') }}" class="fw-semibold">Crear una</a>
-      </p>
-      {% endif %}
     </div>
   </div>
 </div>

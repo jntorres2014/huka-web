@@ -1,4 +1,4 @@
-# Huka Web — Dashboard Flask
+   # Huka Web — Dashboard Flask
 
 App web en Flask que se conecta a Firestore (proyecto `pesca-huka`) y muestra los datos de **partes de pesca**, **especies** y **encuestas** en un dashboard con login, tablas filtrables, gráficos y exportación a Excel/CSV.
 
@@ -18,7 +18,8 @@ huka_web/
 ├── data/                   # SQLite con usuarios
 ├── exports/                # exports temporales
 ├── routes/
-│   ├── auth.py             # /login /register /logout
+│   ├── auth.py             # /login /logout
+│   ├── admin.py            # /admin/usuarios (alta, clave, baja) e inspector Firestore
 │   └── dashboard.py        # /dashboard /partes /especies /api/* /export/*
 ├── services/
 │   └── firebase_service.py # conexión + parsers + cache
@@ -62,7 +63,15 @@ huka_web/
 
 ## Primer uso
 
-1. Ir a `/register` y crear el primer usuario → automáticamente queda como **admin**.
+La app tiene un único rol: **administrador**. No hay registro público; las cuentas se crean desde la terminal o desde `/admin/usuarios`.
+
+1. Crear la primera cuenta:
+
+   ```powershell
+   python crear_admin.py
+   ```
+
+   (Si venís de una versión con roles, ejecutá antes `python migrar_solo_admin.py`.)
 2. Iniciar sesión.
 3. El dashboard muestra:
    - **KPIs**: partes totales, capturas, usuarios activos, especies distintas.
@@ -81,7 +90,7 @@ Los datos se cachean `FIRESTORE_CACHE_SECONDS` segundos (por defecto 120) para n
 
 | Endpoint                       | Método | Descripción                              |
 |--------------------------------|--------|------------------------------------------|
-| `/login`, `/register`, `/logout` | GET/POST | Autenticación                          |
+| `/login`, `/logout`            | GET/POST | Autenticación                          |
 | `/dashboard`                   | GET    | Vista principal con KPIs y charts        |
 | `/partes`                      | GET    | Tabla de partes                          |
 | `/especies`                    | GET    | Resumen + detalle de especies            |

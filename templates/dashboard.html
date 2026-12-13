@@ -13,7 +13,7 @@
   </div>
 {% else %}
 <div class="row g-3 mb-4">
-  <div class="col-6 col-md-3">
+  <div class="col-6 col-md">
     <div class="card shadow-sm border-0 h-100">
       <div class="card-body">
         <div class="text-muted small">Partes de pesca</div>
@@ -22,25 +22,43 @@
       </div>
     </div>
   </div>
-  <div class="col-6 col-md-3">
+  <div class="col-6 col-md">
     <div class="card shadow-sm border-0 h-100">
       <div class="card-body">
         <div class="text-muted small">Capturas totales</div>
         <div class="display-6 fw-bold text-success">{{ kpis.total_capturas }}</div>
-        <div class="small text-muted"><i class="bi bi-bullseye"></i> Suma de cantidadTotal</div>
+        <div class="small text-muted"><i class="bi bi-bullseye"></i> Ejemplares registrados</div>
       </div>
     </div>
   </div>
-  <div class="col-6 col-md-3">
+  <div class="col-6 col-md">
+    <div class="card shadow-sm border-0 h-100">
+      <div class="card-body">
+        <div class="text-muted small">Devueltos al agua</div>
+        <div class="display-6 fw-bold text-teal" style="color:#0d9488;">{{ kpis.total_devueltos }}</div>
+        <div class="small text-muted"><i class="bi bi-arrow-return-left"></i> Devueltos</div>
+      </div>
+    </div>
+  </div>
+  <div class="col-6 col-md">
+    <div class="card shadow-sm border-0 h-100">
+      <div class="card-body">
+        <div class="text-muted small">Usuarios registrados</div>
+        <div class="display-6 fw-bold text-info">{{ kpis.total_usuarios_app }}</div>
+        <div class="small text-muted"><i class="bi bi-phone"></i> Descargaron la app</div>
+      </div>
+    </div>
+  </div>
+  <div class="col-6 col-md">
     <div class="card shadow-sm border-0 h-100">
       <div class="card-body">
         <div class="text-muted small">Usuarios activos</div>
-        <div class="display-6 fw-bold text-info">{{ kpis.usuarios_activos }}</div>
-        <div class="small text-muted"><i class="bi bi-people"></i> Que cargaron partes</div>
+        <div class="display-6 fw-bold" style="color:#0891b2;">{{ kpis.usuarios_activos }}</div>
+        <div class="small text-muted"><i class="bi bi-people"></i> Cargaron al menos 1 parte</div>
       </div>
     </div>
   </div>
-  <div class="col-6 col-md-3">
+  <div class="col-6 col-md">
     <div class="card shadow-sm border-0 h-100">
       <div class="card-body">
         <div class="text-muted small">Especies distintas</div>
@@ -88,11 +106,53 @@
     </div>
   </div>
 </div>
+
+<div class="row g-3 mb-4">
+  <div class="col-12">
+    <div class="card shadow-sm border-0">
+      <div class="card-header bg-white d-flex justify-content-between align-items-center">
+        <h5 class="mb-0"><i class="bi bi-activity text-primary"></i> Actividad reciente</h5>
+        <div class="d-flex align-items-center gap-2">
+          <span id="actividadTs" class="text-muted" style="font-size:11px;"></span>
+          <button id="btnRefreshActividad" class="btn btn-sm btn-outline-secondary" title="Actualizar">
+            <i class="bi bi-arrow-clockwise"></i>
+          </button>
+          <a href="{{ url_for('dashboard.partes') }}" class="btn btn-sm btn-outline-primary">Ver todos</a>
+        </div>
+      </div>
+      <div class="card-body p-0">
+        <div id="actividadLoading" class="text-center text-muted py-4">
+          <div class="spinner-border spinner-border-sm"></div> Cargando...
+        </div>
+        <div id="actividadTabs" class="d-none">
+          <ul class="nav nav-tabs px-3 pt-2" style="border-bottom:1px solid #dee2e6;">
+            <li class="nav-item">
+              <button class="nav-link active" id="tabSyncBtn" onclick="switchTab('sync')">
+                <i class="bi bi-cloud-download"></i> Últimos cargados
+              </button>
+            </li>
+            <li class="nav-item">
+              <button class="nav-link" id="tabFechaBtn" onclick="switchTab('fecha')">
+                <i class="bi bi-calendar3"></i> Por fecha de pesca
+              </button>
+            </li>
+          </ul>
+          <div id="feedSync"></div>
+          <div id="feedFecha" class="d-none"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
 {% endif %}
 
 {% endblock %}
 
 {% block scripts %}
+<style>
+@keyframes spin { to { transform: rotate(360deg); } }
+.spin-once { animation: spin 0.6s linear; }
+</style>
 <script>
 async function loadCharts() {
   const r = await fetch("{{ url_for('dashboard.api_charts') }}");
@@ -152,5 +212,96 @@ async function loadCharts() {
   }
 }
 loadCharts();
+
+function fmtF(s) {
+  if (!s) return '—';
+  const m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (m) return m[3]+'/'+m[2]+'/'+m[1];
+  if (/^\d{2}\/\d{2}\/\d{4}/.test(s)) return s.substring(0,10);
+  return s;
+}
+
+function fmtSync(s) {
+  if (!s) return '';
+  try {
+    const d = new Date(s);
+    return d.toLocaleDateString('es-AR', {day:'2-digit', month:'2-digit', year:'numeric'})
+      + ' ' + d.toLocaleTimeString('es-AR', {hour:'2-digit', minute:'2-digit'});
+  } catch(e) { return s.substring(0,16); }
+}
+
+const ICONOS = { 'con línea costa': '🎣', 'mosca': '🪰', 'spinning': '🌀', 'trolling': '⛵' };
+
+function renderFeed(rows, container, showSync) {
+  if (!rows || !rows.length) {
+    container.innerHTML = '<div class="text-muted text-center py-3">Sin datos.</div>';
+    return;
+  }
+  container.innerHTML = rows.map((p, i) => {
+    const icono = ICONOS[p.tipo?.toLowerCase()] || '🐟';
+    const lugar = [p.ubicacion, p.zona].filter(Boolean).join(' · ') || '—';
+    const subtipo = [p.tipo, p.modalidad].filter(Boolean).join(' / ') || '';
+    const border = i < rows.length - 1 ? 'border-bottom' : '';
+    const fechaLabel = showSync
+      ? `<span class="text-muted small ms-2 text-nowrap" title="Cargado el ${fmtSync(p.synced_at)}">${fmtSync(p.synced_at)}</span>`
+      : `<span class="text-muted small ms-2 text-nowrap">${fmtF(p.fecha)}</span>`;
+    const fechaPesca = showSync
+      ? `<div class="small text-secondary">Fecha de pesca: ${fmtF(p.fecha)}</div>` : '';
+    return `<div class="d-flex align-items-start px-3 py-2 ${border}">
+      <div class="me-3 fs-4 pt-1">${icono}</div>
+      <div class="flex-grow-1">
+        <div class="d-flex justify-content-between align-items-start">
+          <strong>${p.usuario || 'Usuario desconocido'}</strong>
+          ${fechaLabel}
+        </div>
+        <div class="text-muted small">${lugar}</div>
+        ${fechaPesca}
+        ${subtipo ? `<div class="small text-secondary">${subtipo}</div>` : ''}
+      </div>
+      <div class="ms-3 text-end">
+        <span class="badge bg-success">${p.capturas} cap.</span>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+function switchTab(tab) {
+  document.getElementById('tabSyncBtn').classList.toggle('active', tab === 'sync');
+  document.getElementById('tabFechaBtn').classList.toggle('active', tab === 'fecha');
+  document.getElementById('feedSync').classList.toggle('d-none', tab !== 'sync');
+  document.getElementById('feedFecha').classList.toggle('d-none', tab !== 'fecha');
+}
+
+async function loadActividad() {
+  try {
+    const r = await fetch("{{ url_for('dashboard.api_actividad_reciente') }}");
+    const data = await r.json();
+    document.getElementById('actividadLoading').classList.add('d-none');
+    document.getElementById('actividadTabs').classList.remove('d-none');
+    const now = new Date();
+    document.getElementById('actividadTs').textContent =
+      'Actualizado ' + now.toLocaleTimeString('es-AR', {hour:'2-digit', minute:'2-digit'});
+    renderFeed(data.por_sync,  document.getElementById('feedSync'),  true);
+    renderFeed(data.por_fecha, document.getElementById('feedFecha'), false);
+  } catch(e) {
+    document.getElementById('actividadLoading').textContent = 'No se pudo cargar la actividad.';
+  }
+}
+
+// Botón manual de refresh
+document.addEventListener('DOMContentLoaded', function() {
+  document.getElementById('btnRefreshActividad').addEventListener('click', function() {
+    const icon = this.querySelector('i');
+    icon.classList.add('spin-once');
+    loadActividad().finally(() => icon.classList.remove('spin-once'));
+  });
+});
+
+loadActividad();
+// Refrescar actividad y KPIs cuando termina una sync de Firebase
+window.addEventListener('syncComplete', () => {
+  loadActividad();
+  loadCharts();
+});
 </script>
 {% endblock %}

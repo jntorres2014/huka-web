@@ -99,10 +99,37 @@ def _extract_geopoint(coords):
 
 def normalize_especie(name):
     """
-    Unifica nombres de especies.
-    "Pejerrey", "pejerrey", "pejerrey ", "PEJERREY" -> "Pejerrey".
-    "trucha arcoiris" -> "Trucha arcoiris" (estilo espanol: solo 1ra mayuscula).
+    Unifica nombres de especies:
+    1. Limpia espacios y normaliza capitalización.
+    2. Aplica tabla de aliases para corregir errores tipográficos y variantes.
+
+    Para agregar una corrección nueva: agregar en ALIASES como
+      "nombre incorrecto": "Nombre correcto"
+    Las claves deben estar en minúsculas (se compara en minúsculas).
     """
+    # Aliases: clave en minúsculas → nombre canónico
+    ALIASES = {
+        # Pejerrey (variantes con una sola r)
+        "pejerey":           "Pejerrey",
+        "peje rrey":         "Pejerrey",
+        "peje rey":          "Pejerrey",
+        # Corvina
+        "corvina rubia":     "Corvina rubia",
+        "corvina":           "Corvina rubia",
+        # Trucha arcoíris
+        "trucha arco iris":  "Trucha arcoiris",
+        "trucha arcoíris":   "Trucha arcoiris",
+        "trucha":            "Trucha arcoiris",
+        # Salmón
+        "salmon":            "Salmón",
+        "salmón":            "Salmón",
+        "salmon chinook":    "Salmón chinook",
+        "salmón chinook":    "Salmón chinook",
+        # Robalo
+        "róbalo":            "Robalo",
+        # Agregar más aliases acá si aparecen nuevas variantes
+    }
+
     if name is None:
         return None
     try:
@@ -114,6 +141,11 @@ def normalize_especie(name):
     if not s:
         return ""
     s = " ".join(s.split())
+    # Buscar alias (comparación sin acento no es necesaria; los errores tipográficos
+    # ya están listados arriba con sus variantes)
+    alias = ALIASES.get(s.lower())
+    if alias:
+        return alias
     return s[0].upper() + s[1:].lower()
 
 
@@ -140,7 +172,12 @@ def _parse_parte_row(pdoc, user_id):
         "horaFin": pdata.get("horaFin"),
         "duracionHoras": pdata.get("duracionHoras"),
         "cantidadTotal": pdata.get("cantidadTotal"),
+        # Total devuelto al agua en todo el parte (nuevo campo en PartePesca)
+        "cantidadDevuelta": pdata.get("cantidadDevuelta", 0),
         "tipo": pdata.get("tipo"),
+        # modalidad: enum de Android (CON_LINEA_COSTA, etc.). Distinto de `tipo`
+        # que puede ser texto libre si el usuario eligió "Otra".
+        "modalidad": pdata.get("modalidad", ""),
         # Android escribe `numeroCanas`. Mantenemos `canas` como fallback
         # por si quedaron docs viejos con ese nombre.
         "canas": pdata.get("numeroCanas") or pdata.get("canas"),
@@ -152,11 +189,23 @@ def _parse_parte_row(pdoc, user_id):
         "estado": pdata.get("estado"),
     }
 
+    # DeviceInfo (nuevo en PartePesca): modelo, marca, versionAndroid, versionApp
+    device = pdata.get("deviceInfo") or {}
+    if isinstance(device, dict):
+        row["device_modelo"] = device.get("modelo", "")
+        row["device_marca"] = device.get("marca", "")
+        row["device_android"] = device.get("versionAndroid", "")
+        row["device_app"] = device.get("versionApp", "")
+    else:
+        row["device_modelo"] = row["device_marca"] = row["device_android"] = row["device_app"] = ""
+
     fotos = pdata.get("fotos")
     if isinstance(fotos, list):
-        row["fotos"] = ", ".join(str(x) for x in fotos)
+        row["fotos"] = [str(u) for u in fotos if u]
+    elif isinstance(fotos, str) and fotos.strip():
+        row["fotos"] = [fotos.strip()]
     else:
-        row["fotos"] = _safe_serialize(fotos)
+        row["fotos"] = []
 
     ubic = pdata.get("ubicacion")
     if isinstance(ubic, dict):
@@ -207,9 +256,15 @@ def _parse_parte_row(pdoc, user_id):
                 or pez.get("numero")
                 or 0
             )
+            # retenidos/devueltos: nuevo modelo Captura de Android
+            retenidos = pez.get("retenidos", 0) or 0
+            devueltos = pez.get("devueltos", 0) or 0
+            # peso: campo legacy (ya removido del modelo Android, se conserva por retrocompat)
             peso = pez.get("peso") or pez.get("pesoKg") or ""
             row["pez_" + str(i) + "_especie"] = especie
             row["pez_" + str(i) + "_cantidad"] = cantidad
+            row["pez_" + str(i) + "_retenidos"] = retenidos
+            row["pez_" + str(i) + "_devueltos"] = devueltos
             row["pez_" + str(i) + "_peso"] = peso
         row["total_peces"] = len(peces)
     else:
@@ -222,7 +277,13 @@ def fetch_partes(db, collection_partes="partes_pesca", subcollection_name="parte
     results = []
     fail_count = 0
     user_refs = list(db.collection(collection_partes).list_documents())
-    print(f"[partes] usuarios encontrados en {collection_partes}: {len(user_refs)}")
+    print("[partes] usuarios encontrados en " + collection_partes + " (list_documents): " + str(len(user_refs)))
+    # Fallback: list_documents() puede devolver 0 si los docs son "phantom".
+    # En ese caso usamos stream() para obtener referencias via documentos existentes.
+    if not user_refs:
+        stream_docs = list(db.collection(collection_partes).stream())
+        print("[partes] fallback stream(): " + str(len(stream_docs)) + " docs")
+        user_refs = [d.reference for d in stream_docs]
 
     for user_ref in user_refs:
         user_id = user_ref.id
@@ -247,10 +308,11 @@ def fetch_partes(db, collection_partes="partes_pesca", subcollection_name="parte
         for col in [
             "ubicacion_latitud", "ubicacion_longitud", "ubicacion_nombre",
             "ubicacion_zona", "user_email", "user_displayName", "fotos",
+            "modalidad", "device_modelo", "device_marca", "device_android", "device_app",
         ]:
             if col in df.columns:
                 df[col] = df[col].fillna("")
-        for col in ["cantidadTotal", "total_peces", "duracionHoras"]:
+        for col in ["cantidadTotal", "cantidadDevuelta", "total_peces", "duracionHoras"]:
             if col in df.columns:
                 df[col] = df[col].fillna(0)
     else:
@@ -401,11 +463,15 @@ def pivot_especies(results_partes):
                 continue
             esp = normalize_especie(parte[key_especie]) or "Desconocida"
             cant = parte.get("pez_" + str(i) + "_cantidad", 0)
+            retenidos = parte.get("pez_" + str(i) + "_retenidos", 0) or 0
+            devueltos = parte.get("pez_" + str(i) + "_devueltos", 0) or 0
             peso = parte.get("pez_" + str(i) + "_peso", "")
             if esp and esp != "Desconocida":
                 row = base.copy()
                 row["especie"] = esp
                 row["cantidad"] = cant
+                row["retenidos"] = retenidos
+                row["devueltos"] = devueltos
                 row["peso"] = peso
                 especies_data.append(row)
 
@@ -415,8 +481,12 @@ def pivot_especies(results_partes):
     pivot_df = pd.DataFrame(especies_data)
     summary = (
         pivot_df.groupby("especie")
-        .agg({"cantidad": "sum", "id": "count"})
-        .rename(columns={"cantidad": "Total Capturas", "id": "Partes con esta especie"})
+        .agg({"cantidad": "sum", "devueltos": "sum", "id": "count"})
+        .rename(columns={
+            "cantidad": "Total Capturas",
+            "devueltos": "Total Devueltos",
+            "id": "Partes con esta especie",
+        })
         .reset_index()
         .rename(columns={"especie": "Especie"})
         .sort_values("Total Capturas", ascending=False)
@@ -727,18 +797,75 @@ def fetch_achievements(db, catalog_collection="achievements", users_collection="
                                                     unlocked_at=ts))
                         diag["field_dict"] += 1
         except Exception as e:
-            print(f"[achievements] error en user {uid[:8]}: {e}")
+            print("[achievements] error en user " + str(uid)[:8] + ": " + str(e))
 
+    diag_str = ", ".join(k + "=" + str(v) for k, v in diag.items())
+    print("[achievements] " + str(len(rows)) + " logros leidos (" + diag_str + ")")
+    return pd.DataFrame(rows)
+
+
+def fetch_encuestas(db, collection_name="users"):
+    """
+    Lee respuestas de encuesta desde users/{uid}/encuestas/respuestas.
+    Solo procesa usuarios con encuestaCompleta=True en su doc raiz.
+    """
+    rows = []
     try:
-        for user_ref in db.collection("partes_pesca").list_documents():
-            uid = user_ref.id
-            _try_subcol("partes_pesca", uid, "achievements", "partes_sub")
-    except Exception:
-        pass
-
-    print("[achievements] desbloqueos encontrados:", diag, "total:", len(rows))
-
-
-    if not rows:
+        for user_doc in db.collection(collection_name).stream():
+            uid = user_doc.id
+            data = user_doc.to_dict() or {}
+            if not (data.get("encuestaCompleta") or data.get("encuestaCompletada")):
+                continue
+            try:
+                enc_ref = (
+                    db.collection(collection_name)
+                    .document(uid)
+                    .collection("encuestas")
+                    .document("respuestas")
+                )
+                enc_doc = enc_ref.get()
+                if not enc_doc.exists:
+                    continue
+                enc_data = enc_doc.to_dict() or {}
+                respuestas = enc_data.get("respuestas", [])
+                row = {
+                    "user_id": uid,
+                    "dispositivo": enc_data.get("dispositivo", ""),
+                    "fecha_encuesta": _convert_timestamp(enc_data.get("fechaCompletado")),
+                }
+                for resp in sorted(respuestas, key=lambda r: r.get("preguntaId", 0) if isinstance(r, dict) else 0):
+                    if not isinstance(resp, dict):
+                        continue
+                    pid = resp.get("preguntaId")
+                    if pid is None:
+                        continue
+                    # Extraer valor segun tipo — sin usar "or" para no perder False/0
+                    rt  = resp.get("respuestaTexto")
+                    rsn = resp.get("respuestaSiNo")
+                    rn  = resp.get("respuestaNumero")
+                    ve  = resp.get("valorEscala")      # preguntas tipo ESCALA (1-7)
+                    os_ = resp.get("opcionSeleccionada")
+                    oss = resp.get("opcionesSeleccionadas") or []
+                    if rt is not None:
+                        val = str(rt)
+                    elif rsn is not None:
+                        val = "Si" if rsn else "No"
+                    elif rn is not None:
+                        val = rn
+                    elif ve is not None:
+                        val = ve
+                    elif os_ is not None:
+                        val = str(os_)
+                    elif oss:
+                        val = ", ".join(str(x) for x in oss)
+                    else:
+                        val = None
+                    row["pregunta_" + str(pid)] = val
+                rows.append(row)
+            except Exception as e:
+                print("[encuestas] error uid " + str(uid) + ": " + str(e))
+    except Exception as e:
+        print("[encuestas] error general: " + str(e))
         return pd.DataFrame()
+    print("[encuestas] " + str(len(rows)) + " encuestas leidas")
     return pd.DataFrame(rows)

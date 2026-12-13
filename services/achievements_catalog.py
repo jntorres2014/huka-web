@@ -151,6 +151,14 @@ ACHIEVEMENTS_CATALOG = {
         "description": "Compartiste la ubicación de tu pesca",
         "category": "ESPECIALES",
     },
+    # Desbloqueado por AchievementsChecker cuando el parte incluye al menos una foto.
+    # No aparece en AchievementCatalog.kt (bug en la app Android), pero sí se
+    # persiste en Firestore — lo incluimos para mostrar título legible en el dashboard.
+    "primera_foto": {
+        "title": "Primera Foto",
+        "description": "Adjuntaste una foto en tu parte de pesca",
+        "category": "ESPECIALES",
+    },
 }
 
 
